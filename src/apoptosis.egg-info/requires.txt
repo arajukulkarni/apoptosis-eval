@@ -1,0 +1,14 @@
+numpy>=1.24.0
+scipy>=1.10.0
+pandas>=2.0.0
+pydantic>=2.0.0
+click>=8.1.0
+
+[mlflow]
+mlflow>=2.10.0
+
+[opik]
+opik>=0.1.0
+
+[parquet]
+pyarrow>=14.0.0

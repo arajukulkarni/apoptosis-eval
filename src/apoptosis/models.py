@@ -1,0 +1,58 @@
+"""Core data models for apoptosis release-gating decisions and statistical results."""
+
+from __future__ import annotations
+
+from enum import Enum
+
+from pydantic import BaseModel, Field
+
+
+class GateVerdict(str, Enum):
+    """Preliminary or final release-gate decision."""
+
+    SHIP = "SHIP"
+    DO_NOT_SHIP = "DO NOT SHIP"
+
+
+class ComparisonConfig(BaseModel):
+    """Configuration for the paired p-value comparator and Go/No-Go rule."""
+
+    alpha: float = Field(default=0.05, gt=0.0, lt=1.0, description="Significance level.")
+    n_bootstrap: int = Field(default=2000, ge=100, description="Number of bootstrap resamples.")
+    min_effect_size: float = Field(
+        default=0.0,
+        ge=0.0,
+        description="Minimum Cohen's dz required to declare a meaningful improvement.",
+    )
+    min_mean_diff: float = Field(
+        default=0.0,
+        ge=0.0,
+        description="Minimum mean paired difference required to SHIP.",
+    )
+    higher_is_better: bool = Field(
+        default=True,
+        description="If False (e.g. error/latency), differences are negated so positive = better.",
+    )
+    seed: int | None = Field(
+        default=None,
+        description="Optional explicit RNG seed. If None, derived deterministically from data.",
+    )
+
+
+class ComparisonResult(BaseModel):
+    """Output of a paired Champion vs. Challenger statistical comparison."""
+
+    n: int
+    champion_mean: float
+    challenger_mean: float
+    mean_diff: float
+    std_diff: float
+    standard_error: float
+    ci_lower: float
+    ci_upper: float
+    confidence_level: float
+    p_value: float
+    cohens_dz: float
+    significant: bool
+    verdict: GateVerdict
+    reason: str

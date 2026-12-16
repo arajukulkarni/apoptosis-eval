@@ -1,0 +1,2 @@
+[console_scripts]
+apoptosis = apoptosis.cli:main
