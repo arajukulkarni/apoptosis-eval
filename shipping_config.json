@@ -1,0 +1,8 @@
+{
+  "alpha": 0.05,
+  "n_bootstrap": 2000,
+  "min_effect_size": 0.2,
+  "min_mean_diff": 0.01,
+  "higher_is_better": true,
+  "seed": null
+}

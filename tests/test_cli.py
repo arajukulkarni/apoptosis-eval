@@ -8,6 +8,7 @@ from pathlib import Path
 from click.testing import CliRunner
 
 from apoptosis.cli import main
+from apoptosis.models import ComparisonConfig
 
 
 def test_cli_compare_csv_exact_match_ships(tmp_path: Path) -> None:
@@ -69,3 +70,44 @@ def test_cli_compare_unsupported_extension(tmp_path: Path) -> None:
 
     assert result.exit_code != 0
     assert "Unsupported file format" in result.output
+
+
+def test_cli_compare_with_shipping_config_and_override(tmp_path: Path) -> None:
+    cfg_path = tmp_path / "shipping_config.json"
+    cfg_path.write_text(
+        json.dumps(
+            {
+                "alpha": 0.05,
+                "n_bootstrap": 500,
+                "min_effect_size": 5.0,
+                "min_mean_diff": 0.0,
+                "higher_is_better": True,
+                "seed": 42,
+            }
+        ),
+        encoding="utf-8",
+    )
+    loaded = ComparisonConfig.from_file(cfg_path)
+    assert loaded.min_effect_size == 5.0
+
+    csv_path = tmp_path / "eval.csv"
+    rows = (
+        ["champion_output,challenger_output,human_annotation"]
+        + ["no,yes,yes"] * 10
+        + ["yes,yes,yes"] * 2
+    )
+    csv_path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+    runner = CliRunner()
+    # min_effect_size=5.0 from config blocks SHIP
+    blocked = runner.invoke(main, ["compare", "-i", str(csv_path), "--config", str(cfg_path)])
+    assert blocked.exit_code == 1
+    assert "DO NOT SHIP" in blocked.output
+
+    # CLI flag overrides config's min_effect_size
+    allowed = runner.invoke(
+        main,
+        ["compare", "-i", str(csv_path), "--config", str(cfg_path), "--min-effect-size", "0.2"],
+    )
+    assert allowed.exit_code == 0
+    assert "Verdict:          SHIP" in allowed.output

@@ -83,6 +83,14 @@ def main() -> None:
     show_default=True,
     help="How to score inputs before running the paired p-value test.",
 )
+@click.option(
+    "--config",
+    "-c",
+    "config_path",
+    default=None,
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    help="Path to JSON shipping config file (e.g., shipping_config.json).",
+)
 @click.option("--alpha", default=0.05, show_default=True, type=float, help="Significance level.")
 @click.option(
     "--n-bootstrap",
@@ -119,6 +127,7 @@ def compare_cmd(
     challenger_col: str,
     annotation_col: str,
     mode: str,
+    config_path: Path | None,
     alpha: float,
     n_bootstrap: int,
     min_effect_size: float,
@@ -129,13 +138,23 @@ def compare_cmd(
 ) -> None:
     """Compare Champion vs. Challenger with human annotations and output Go/No-Go verdict."""
     df = _load_dataframe(input_path)
+    base_cfg = ComparisonConfig.from_file(config_path) if config_path else ComparisonConfig()
+    ctx = click.get_current_context()
+
+    def _picked(param: str) -> bool:
+        return ctx.get_parameter_source(param) is click.core.ParameterSource.COMMANDLINE
+
     cfg = ComparisonConfig(
-        alpha=alpha,
-        n_bootstrap=n_bootstrap,
-        min_effect_size=min_effect_size,
-        min_mean_diff=min_mean_diff,
-        higher_is_better=not lower_is_better,
-        seed=seed,
+        alpha=alpha if _picked("alpha") else base_cfg.alpha,
+        n_bootstrap=n_bootstrap if _picked("n_bootstrap") else base_cfg.n_bootstrap,
+        min_effect_size=(
+            min_effect_size if _picked("min_effect_size") else base_cfg.min_effect_size
+        ),
+        min_mean_diff=min_mean_diff if _picked("min_mean_diff") else base_cfg.min_mean_diff,
+        higher_is_better=(
+            (not lower_is_better) if _picked("lower_is_better") else base_cfg.higher_is_better
+        ),
+        seed=seed if _picked("seed") else base_cfg.seed,
     )
 
     selected_mode = mode.lower()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from enum import Enum
+from pathlib import Path
 
 from pydantic import BaseModel, Field
 
@@ -37,6 +38,12 @@ class ComparisonConfig(BaseModel):
         default=None,
         description="Optional explicit RNG seed. If None, derived deterministically from data.",
     )
+
+    @classmethod
+    def from_file(cls, path: str | Path) -> ComparisonConfig:
+        """Load shipping thresholds from a JSON configuration file."""
+        file_path = Path(path)
+        return cls.model_validate_json(file_path.read_text(encoding="utf-8"))
 
 
 class ComparisonResult(BaseModel):
