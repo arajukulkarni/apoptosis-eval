@@ -90,7 +90,7 @@ def main() -> None:
     "config_path",
     default=None,
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
-    help="Path to TOML or JSON shipping config file (e.g., shipping_config.toml).",
+    help="Path to YAML or JSON shipping config file (e.g., shipping_config.yaml).",
 )
 @click.option("--alpha", default=0.05, show_default=True, type=float, help="Significance level.")
 @click.option(

@@ -5,7 +5,7 @@ from __future__ import annotations
 from enum import Enum
 from pathlib import Path
 
-import tomllib
+import yaml
 from pydantic import BaseModel, Field
 
 
@@ -46,11 +46,11 @@ class ComparisonConfig(BaseModel):
 
     @classmethod
     def from_file(cls, path: str | Path) -> ComparisonConfig:
-        """Load shipping thresholds from a TOML or JSON configuration file."""
+        """Load shipping thresholds from a YAML or JSON configuration file."""
         file_path = Path(path)
-        if file_path.suffix.lower() == ".toml":
-            with file_path.open("rb") as fh:
-                data = tomllib.load(fh)
+        suffix = file_path.suffix.lower()
+        if suffix in {".yaml", ".yml"}:
+            data = yaml.safe_load(file_path.read_text(encoding="utf-8")) or {}
             return cls.model_validate(data)
         return cls.model_validate_json(file_path.read_text(encoding="utf-8"))
 

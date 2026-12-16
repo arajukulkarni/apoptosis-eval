@@ -13,34 +13,34 @@
 
 # Human-readable name of the metric being evaluated (e.g., "exact_match",
 # "net_margin_eur", "p95_latency_ms"). Used for reporting clarity.
-metric_name = "exact_match"
+metric_name: exact_match
 
 # Direction of improvement for `metric_name`:
 #   true  -> higher values are better (accuracy, margin, win-rate)
 #   false -> lower values are better (latency_ms, error, cost)
-higher_is_better = true
+higher_is_better: true
 
 # [Gate 1: Statistical Significance] -> applied to `p_value`
 # Rejects H0 (no difference) only when p_value < alpha.
 # Also sets the confidence interval width to (1 - alpha), e.g., 0.05 -> 95% CI.
-alpha = 0.05
+alpha: 0.05
 
 # [Gate 2: Minimum Raw Gain] -> applied to `mean_diff`
 # Requires Challenger to beat Champion by at least this amount in raw metric units
 # (e.g., 0.01 = +1% exact-match accuracy, or +1.00 EUR/day).
 # Note: Gate also enforces mean_diff > 0.0 so regressions NEVER ship even if p < alpha.
-min_mean_diff = 0.01
+min_mean_diff: 0.01
 
 # [Gate 3: Signal-to-Noise / Item-to-Item Consistency] -> applied to `cohens_dz`
 # Requires standardized effect size (mean_diff / std_diff) >= min_effect_size.
 # Recommended: 0.2 (small) to 0.5 (medium) for noisy production data;
 # 0.8+ only for dramatic step-changes.
-min_effect_size = 0.2
+min_effect_size: 0.2
 
 # Number of paired bootstrap resamples (B) used to estimate `p_value` and `ci_lower`/`ci_upper`.
 # Higher values reduce Monte Carlo jitter (minimum 100; 2000-10000 recommended).
-n_bootstrap = 2000
+n_bootstrap: 2000
 
 # Optional fixed RNG seed for bootstrap resampling.
-# Omit (or comment out) to derive a deterministic SHA-256 seed from the input data.
-# seed = 42
+# Leave null (or omit) to derive a deterministic SHA-256 seed from the input data.
+seed: null
