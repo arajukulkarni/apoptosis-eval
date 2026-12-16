@@ -111,3 +111,24 @@ def test_cli_compare_with_shipping_config_and_override(tmp_path: Path) -> None:
     )
     assert allowed.exit_code == 0
     assert "Verdict:          SHIP" in allowed.output
+
+
+def test_cli_compare_with_toml_config(tmp_path: Path) -> None:
+    toml_path = tmp_path / "shipping_config.toml"
+    toml_path.write_text(
+        'metric_name = "exact_match"\nalpha = 0.05\nmin_effect_size = 0.2\n',
+        encoding="utf-8",
+    )
+    csv_path = tmp_path / "eval.csv"
+    rows = (
+        ["champion_output,challenger_output,human_annotation"]
+        + ["no,yes,yes"] * 10
+        + ["yes,yes,yes"] * 2
+    )
+    csv_path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+    runner = CliRunner()
+    res = runner.invoke(main, ["compare", "-i", str(csv_path), "--config", str(toml_path)])
+    assert res.exit_code == 0
+    assert "Metric:           exact_match" in res.output
+    assert "Verdict:          SHIP" in res.output

@@ -32,6 +32,7 @@ def _format_summary(res: ComparisonResult) -> str:
     lines = [
         f"Verdict:          {res.verdict.value}",
         f"Reason:           {res.reason}",
+        f"Metric:           {res.metric_name}",
         f"Samples (n):      {res.n}",
         f"Champion mean:    {res.champion_mean:.6f}",
         f"Challenger mean:  {res.challenger_mean:.6f}",
@@ -89,7 +90,7 @@ def main() -> None:
     "config_path",
     default=None,
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
-    help="Path to JSON shipping config file (e.g., shipping_config.json).",
+    help="Path to TOML or JSON shipping config file (e.g., shipping_config.toml).",
 )
 @click.option("--alpha", default=0.05, show_default=True, type=float, help="Significance level.")
 @click.option(
@@ -145,6 +146,7 @@ def compare_cmd(
         return ctx.get_parameter_source(param) is click.core.ParameterSource.COMMANDLINE
 
     cfg = ComparisonConfig(
+        metric_name=base_cfg.metric_name,
         alpha=alpha if _picked("alpha") else base_cfg.alpha,
         n_bootstrap=n_bootstrap if _picked("n_bootstrap") else base_cfg.n_bootstrap,
         min_effect_size=(

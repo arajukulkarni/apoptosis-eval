@@ -83,6 +83,7 @@ def compare_paired_scores(
     )
 
     return ComparisonResult(
+        metric_name=cfg.metric_name,
         n=n,
         champion_mean=float(np.mean(champ)),
         challenger_mean=float(np.mean(chal)),

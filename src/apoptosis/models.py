@@ -5,6 +5,7 @@ from __future__ import annotations
 from enum import Enum
 from pathlib import Path
 
+import tomllib
 from pydantic import BaseModel, Field
 
 
@@ -18,6 +19,10 @@ class GateVerdict(str, Enum):
 class ComparisonConfig(BaseModel):
     """Configuration for the paired p-value comparator and Go/No-Go rule."""
 
+    metric_name: str = Field(
+        default="score",
+        description="Name of the metric being evaluated (e.g., exact_match, net_margin_eur).",
+    )
     alpha: float = Field(default=0.05, gt=0.0, lt=1.0, description="Significance level.")
     n_bootstrap: int = Field(default=2000, ge=100, description="Number of bootstrap resamples.")
     min_effect_size: float = Field(
@@ -41,14 +46,19 @@ class ComparisonConfig(BaseModel):
 
     @classmethod
     def from_file(cls, path: str | Path) -> ComparisonConfig:
-        """Load shipping thresholds from a JSON configuration file."""
+        """Load shipping thresholds from a TOML or JSON configuration file."""
         file_path = Path(path)
+        if file_path.suffix.lower() == ".toml":
+            with file_path.open("rb") as fh:
+                data = tomllib.load(fh)
+            return cls.model_validate(data)
         return cls.model_validate_json(file_path.read_text(encoding="utf-8"))
 
 
 class ComparisonResult(BaseModel):
     """Output of a paired Champion vs. Challenger statistical comparison."""
 
+    metric_name: str = "score"
     n: int
     champion_mean: float
     challenger_mean: float
