@@ -184,3 +184,97 @@ def test_zero_variance_constant_improvement() -> None:
 def test_validation_errors(champ: list[float], chal: list[float]) -> None:
     with pytest.raises(ValueError):
         compare_paired_scores(champ, chal)
+
+
+def test_constant_float_array_1ulp_treated_as_zero_variance() -> None:
+    import numpy as np
+
+    from apoptosis.stats.bootstrap import (
+        bootstrap_confidence_interval,
+        compute_paired_bootstrap_stats,
+        null_shifted_bootstrap_p_value,
+    )
+    from apoptosis.stats.descriptive import compute_cohens_dz, compute_paired_differences
+
+    diffs = np.array([0.3, 0.3, 0.3], dtype=np.float64)
+    assert math.isinf(compute_cohens_dz(diffs)) and compute_cohens_dz(diffs) > 0
+    assert bootstrap_confidence_interval(diffs, n_bootstrap=100) == (0.3, 0.3)
+    assert null_shifted_bootstrap_p_value(diffs, n_bootstrap=100) == pytest.approx(1.0 / 101.0)
+
+    stats = compute_paired_bootstrap_stats([0.0, 0.0, 0.0], [0.3, 0.3, 0.3], n_bootstrap=100)
+    assert stats.std_diff == 0.0
+    assert stats.ci_lower == 0.3
+    assert stats.ci_upper == 0.3
+    assert math.isinf(stats.cohens_dz)
+
+    with pytest.raises(ValueError, match="At least 2 observations"):
+        compute_cohens_dz(np.array([0.3]))
+
+    with pytest.raises(ValueError, match="non-finite"):
+        compute_paired_differences([-1e308, -1e308], [1e308, 1e308])
+
+
+def test_bootstrap_param_validation() -> None:
+    import numpy as np
+
+    from apoptosis.stats.bootstrap import (
+        bootstrap_confidence_interval,
+        compute_paired_bootstrap_stats,
+        null_shifted_bootstrap_p_value,
+    )
+
+    diffs = np.array([0.1, 0.2, 0.3])
+    for bad_alpha in (0.0, 1.0, -0.1, 1.1, float("nan")):
+        with pytest.raises(ValueError, match="alpha"):
+            bootstrap_confidence_interval(diffs, alpha=bad_alpha)
+        with pytest.raises(ValueError, match="alpha"):
+            compute_paired_bootstrap_stats([1.0, 2.0, 3.0], [1.1, 2.2, 3.3], alpha=bad_alpha)
+
+    for bad_n in (0, -5):
+        with pytest.raises(ValueError, match="n_bootstrap"):
+            bootstrap_confidence_interval(diffs, n_bootstrap=bad_n)
+        with pytest.raises(ValueError, match="n_bootstrap"):
+            null_shifted_bootstrap_p_value(diffs, n_bootstrap=bad_n)
+        with pytest.raises(ValueError, match="n_bootstrap"):
+            compute_paired_bootstrap_stats([1.0, 2.0, 3.0], [1.1, 2.2, 3.3], n_bootstrap=bad_n)
+
+
+def test_decision_verdict_messages() -> None:
+    from apoptosis.checks.decision import decide_superiority_verdict
+
+    cfg = ComparisonConfig(alpha=0.05)
+    v_ns, r_ns = decide_superiority_verdict(
+        mean_diff=0.5, p_value=0.01, cohens_dz=0.5, significant=False, cfg=cfg
+    )
+    assert v_ns is GateVerdict.DO_NOT_SHIP
+    assert ">=" not in r_ns
+    assert "alpha=0.05" in r_ns
+
+    v_tie, r_tie = decide_superiority_verdict(
+        mean_diff=0.0, p_value=0.01, cohens_dz=0.0, significant=True, cfg=cfg
+    )
+    assert v_tie is GateVerdict.DO_NOT_SHIP
+    assert "tied" in r_tie
+
+    v_reg, r_reg = decide_superiority_verdict(
+        mean_diff=-0.2, p_value=0.01, cohens_dz=-0.5, significant=True, cfg=cfg
+    )
+    assert v_reg is GateVerdict.DO_NOT_SHIP
+    assert "regressed" in r_reg
+
+
+def test_human_annotation_missing_one_model_col_raises() -> None:
+    with pytest.raises(ValueError, match="challenger_output"):
+        compare_with_human_annotations(
+            [
+                {"champion_output": "a", "human_annotation": "a"},
+                {"champion_output": "b", "human_annotation": "b"},
+            ]
+        )
+    with pytest.raises(ValueError, match="champion_output"):
+        compare_with_human_annotations(
+            [
+                {"challenger_output": "a", "human_annotation": "a"},
+                {"challenger_output": "b", "human_annotation": "b"},
+            ]
+        )

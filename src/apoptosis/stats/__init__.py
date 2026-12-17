@@ -1,13 +1,27 @@
-"""Statistical comparison and multiple-testing modules."""
+"""Pure statistical calculations (bootstrap, p-values, SE, Cohen's dz, Holm-Bonferroni)."""
 
-from apoptosis.stats.comparator import (
-    compare_paired_scores,
-    compare_with_human_annotations,
-    default_exact_match_scorer,
+from apoptosis.stats.bootstrap import (
+    PairedStatsSummary,
+    bootstrap_confidence_interval,
+    compute_paired_bootstrap_stats,
+    null_shifted_bootstrap_p_value,
 )
+from apoptosis.stats.descriptive import (
+    compute_cohens_dz,
+    compute_paired_differences,
+    compute_standard_error,
+    to_validated_array,
+)
+from apoptosis.stats.multiple_testing import holm_bonferroni
 
 __all__ = [
-    "compare_paired_scores",
-    "compare_with_human_annotations",
-    "default_exact_match_scorer",
+    "PairedStatsSummary",
+    "bootstrap_confidence_interval",
+    "compute_cohens_dz",
+    "compute_paired_bootstrap_stats",
+    "compute_paired_differences",
+    "compute_standard_error",
+    "holm_bonferroni",
+    "null_shifted_bootstrap_p_value",
+    "to_validated_array",
 ]

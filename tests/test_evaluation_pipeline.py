@@ -1,0 +1,274 @@
+"""Tests for data loaders, EvaluationConfig, Holm-Bonferroni slices, and plan/evaluate CLI."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+
+from apoptosis import (
+    ColumnMapping,
+    DataSourceConfig,
+    EvaluationConfig,
+    GateVerdict,
+    ThresholdSettings,
+    evaluate_from_config,
+    evaluate_slices,
+    holm_bonferroni,
+    load_dataframe,
+    summarize_plan,
+)
+from apoptosis.cli import main
+
+
+def test_holm_bonferroni_matches_worked_example() -> None:
+    adj, rejected = holm_bonferroni([0.0005, 0.2359, 0.0005], alpha=0.05)
+    assert rejected == [True, False, True]
+    assert adj[0] == pytest.approx(0.0015)
+    assert adj[2] == pytest.approx(0.0015)
+    assert adj[1] == pytest.approx(0.2359)
+
+
+def test_holm_bonferroni_rejects_invalid_p() -> None:
+    with pytest.raises(ValueError, match="Invalid p-value"):
+        holm_bonferroni([0.1, float("nan")])
+
+
+def test_evaluate_slices_catches_cannibalization() -> None:
+    df = load_dataframe("data/sample_scores.csv")
+    report = evaluate_slices(
+        df["sku_id"],
+        df["champion_output"],
+        df["challenger_output"],
+    )
+    assert report.verdict is GateVerdict.DO_NOT_SHIP
+    assert report.regressed_slices == ["Baguette"]
+
+
+def test_evaluate_from_config_single_model_cold_start(tmp_path: Path) -> None:
+    csv_path = tmp_path / "cold_start.csv"
+    rows = ["challenger_output,human_annotation"] + ["yes,yes"] * 19 + ["no,yes"]
+    csv_path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+    cfg = EvaluationConfig(
+        source=DataSourceConfig(uri=str(csv_path)),
+        columns=ColumnMapping(
+            challenger_col="challenger_output",
+            human_annotation_cols=["human_annotation"],
+        ),
+        thresholds=ThresholdSettings(target_floor=0.75),
+    )
+    report = evaluate_from_config(cfg)
+    assert report.plan.scenario_ids == [3]
+    assert report.verdict is GateVerdict.SHIP
+
+
+def test_evaluate_from_config_with_slices(tmp_path: Path) -> None:
+    cfg_path = tmp_path / "eval_slices.yaml"
+    cfg_path.write_text(
+        "\n".join(
+            [
+                "source:",
+                "  uri: data/sample_scores.csv",
+                "columns:",
+                "  champion_col: champion_output",
+                "  challenger_col: challenger_output",
+                "  slice_col: sku_id",
+                "  human_annotation_cols: [champion_output]",  # numeric scores + slice check
+                "thresholds:",
+                "  alpha: 0.05",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    cfg = EvaluationConfig.from_file(cfg_path)
+    plan_summary = summarize_plan(cfg)
+    assert plan_summary["scenario_ids"] == [1, 16]
+
+    report = evaluate_from_config(cfg)
+    assert report.verdict is GateVerdict.DO_NOT_SHIP
+    assert report.slices is not None
+    assert report.slices.regressed_slices == ["Baguette"]
+
+
+def test_mlflow_and_opik_uri_handling() -> None:
+    with pytest.raises((ImportError, ValueError)):
+        load_dataframe("mlflow://run-123")
+    with pytest.raises((ImportError, ValueError)):
+        load_dataframe("opik://my-dataset")
+    with pytest.raises(ValueError, match="Unsupported source URI scheme"):
+        load_dataframe("s3://bucket/file.csv")
+
+
+def test_cli_plan_and_evaluate_with_evaluation_config() -> None:
+    runner = CliRunner()
+    plan_res = runner.invoke(main, ["plan", "--config", "evaluation_config.yaml", "--json"])
+    assert plan_res.exit_code == 0
+    plan_payload = json.loads(plan_res.output)
+    assert plan_payload["scenario_ids"] == [1]
+
+    eval_res = runner.invoke(main, ["evaluate", "--config", "evaluation_config.yaml"])
+    assert eval_res.exit_code == 0
+    assert "Final Verdict: SHIP" in eval_res.output
+
+    compare_res = runner.invoke(
+        main,
+        ["compare", "--input", "data/sample_eval.csv", "--config", "evaluation_config.yaml"],
+    )
+    assert compare_res.exit_code == 0
+    assert "Metric:           exact_match" in compare_res.output
+    assert "Verdict:          SHIP" in compare_res.output
+
+
+def test_unified_data_and_hyperparameters_config_layout(tmp_path: Path) -> None:
+    cfg_path = tmp_path / "unified_eval.yaml"
+    cfg_path.write_text(
+        "\n".join(
+            [
+                "data:",
+                "  source:",
+                "    uri: data/sample_eval.csv",
+                "  columns:",
+                "    champion_col: champion_output",
+                "    challenger_col: challenger_output",
+                "    human_annotation_cols: [human_annotation]",
+                "hyperparameters:",
+                "  metric_name: exact_match",
+                "  alpha: 0.05",
+                "  min_mean_diff: 0.01",
+                "  min_effect_size: 0.2",
+                "  n_bootstrap: 500",
+                "  seed: 42",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    runner = CliRunner()
+    plan_res = runner.invoke(main, ["plan", "--config", str(cfg_path), "--json"])
+    assert plan_res.exit_code == 0
+    assert json.loads(plan_res.output)["scenario_ids"] == [1]
+
+    eval_res = runner.invoke(main, ["evaluate", "--config", str(cfg_path)])
+    assert eval_res.exit_code == 0
+    assert "Final Verdict: SHIP" in eval_res.output
+
+    compare_res = runner.invoke(
+        main,
+        ["compare", "--input", "data/sample_eval.csv", "--config", str(cfg_path)],
+    )
+    assert compare_res.exit_code == 0
+    assert "Metric:           exact_match" in compare_res.output
+    assert "Verdict:          SHIP" in compare_res.output
+
+
+def test_score_pairwise_human_reuses_shared_helper() -> None:
+    import pandas as pd
+
+    from apoptosis.evaluation.scoring import score_pairwise_human
+
+    champ, chal = score_pairwise_human(pd.Series(["challenger", "champion", "tie"]))
+    assert champ == [0.0, 1.0, 0.5]
+    assert chal == [1.0, 0.0, 0.5]
+    with pytest.raises(ValueError, match="Invalid pairwise preference"):
+        score_pairwise_human(pd.Series(["invalid"]))
+
+
+def test_cold_start_with_slices_runs_scenario_16(tmp_path: Path) -> None:
+    import pandas as pd
+
+    csv_path = tmp_path / "cold_start_slices.csv"
+    df = pd.DataFrame(
+        {
+            "challenger": [0.9, 0.9, 0.9, 0.9, 0.9, 0.4, 0.4, 0.4, 0.4, 0.4],
+            "human_annotation": [1.0] * 10,
+            "slice": ["good"] * 5 + ["bad"] * 5,
+        }
+    )
+    df.to_csv(csv_path, index=False)
+
+    cfg = EvaluationConfig(
+        source=DataSourceConfig(uri=str(csv_path)),
+        columns=ColumnMapping(
+            challenger_col="challenger",
+            human_annotation_cols=["human_annotation"],
+            slice_col="slice",
+        ),
+        thresholds=ThresholdSettings(target_floor=0.7, alpha=0.05, n_bootstrap=200, seed=42),
+    )
+    report = evaluate_from_config(cfg)
+    assert 3 in report.plan.scenario_ids
+    assert 16 in report.plan.scenario_ids
+    assert report.slices is not None
+    assert report.slices.regressed_slices == ["bad"]
+    assert report.verdict is GateVerdict.DO_NOT_SHIP
+
+
+def test_sample_datasets_evaluate_from_config() -> None:
+    # 1. Scenario 3 (cold start) and Scenario 3 + 16 (cold start + cohort slices)
+    cold_cfg = EvaluationConfig(
+        source=DataSourceConfig(uri="data/sample_cold_start.csv"),
+        columns=ColumnMapping(
+            challenger_col="challenger_output",
+            human_annotation_cols=["human_annotation"],
+        ),
+        thresholds=ThresholdSettings(target_floor=0.50, alpha=0.05, n_bootstrap=200, seed=42),
+    )
+    cold_report = evaluate_from_config(cold_cfg)
+    assert cold_report.plan.scenario_ids == [3]
+    assert cold_report.verdict is GateVerdict.SHIP
+
+    cold_slice_cfg = EvaluationConfig(
+        source=DataSourceConfig(uri="data/sample_cold_start.csv"),
+        columns=ColumnMapping(
+            challenger_col="challenger_output",
+            human_annotation_cols=["human_annotation"],
+            slice_col="cohort",
+        ),
+        thresholds=ThresholdSettings(target_floor=0.50, alpha=0.05, n_bootstrap=200, seed=42),
+    )
+    cold_slice_report = evaluate_from_config(cold_slice_cfg)
+    assert cold_slice_report.plan.scenario_ids == [3, 16]
+    assert cold_slice_report.slices is not None
+    assert cold_slice_report.slices.regressed_slices == ["new_store"]
+    assert cold_slice_report.verdict is GateVerdict.DO_NOT_SHIP
+
+    # 2. Scenario 14 (deterministic rule/label assertions in .json)
+    rules_cfg = EvaluationConfig(
+        source=DataSourceConfig(uri="data/sample_rules.json"),
+        columns=ColumnMapping(
+            champion_col="champion_output",
+            challenger_col="challenger_output",
+            human_annotation_cols=["human_annotation"],
+            rule_cols=["rule_pass"],
+        ),
+        thresholds=ThresholdSettings(alpha=0.05, n_bootstrap=200, seed=42),
+    )
+    rules_report = evaluate_from_config(rules_cfg)
+    assert 14 in rules_report.plan.scenario_ids
+    assert rules_report.verdict is GateVerdict.SHIP
+
+    # 3. Scenario 1 + 16 with higher_is_better=False (latency ms)
+    latency_cfg = EvaluationConfig(
+        source=DataSourceConfig(uri="data/sample_latency_slices.csv"),
+        columns=ColumnMapping(
+            champion_col="champion_output",
+            challenger_col="challenger_output",
+            human_annotation_cols=["champion_output"],
+            slice_col="region",
+        ),
+        thresholds=ThresholdSettings(
+            metric_name="latency_ms",
+            higher_is_better=False,
+            alpha=0.05,
+            n_bootstrap=200,
+            seed=42,
+        ),
+    )
+    latency_report = evaluate_from_config(latency_cfg)
+    assert latency_report.plan.scenario_ids == [1, 16]
+    assert latency_report.slices is not None
+    assert latency_report.slices.regressed_slices == ["apac"]
+    assert latency_report.verdict is GateVerdict.DO_NOT_SHIP

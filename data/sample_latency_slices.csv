@@ -1,0 +1,16 @@
+region,day,champion_output,challenger_output
+us_east,1,120,94
+us_east,2,122,96
+us_east,3,118,93
+us_east,4,121,95
+us_east,5,119,94
+eu_west,1,130,104
+eu_west,2,132,107
+eu_west,3,128,103
+eu_west,4,131,106
+eu_west,5,129,105
+apac,1,140,171
+apac,2,142,172
+apac,3,138,169
+apac,4,141,170
+apac,5,139,168

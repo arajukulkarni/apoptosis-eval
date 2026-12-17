@@ -1,0 +1,28 @@
+cohort,input,challenger_output,human_annotation
+flagship,"Order 10 loaves sourdough",yes,yes
+flagship,"Order 24 croissants",yes,yes
+flagship,"Restock baguettes at 2pm",yes,yes
+flagship,"Flag gluten-free bread",yes,yes
+flagship,"Discount day-old rolls",yes,yes
+flagship,"Cancel brioche surplus",yes,yes
+flagship,"Increase weekend rye",yes,yes
+flagship,"Hold focaccia batch",yes,yes
+flagship,"Adjust ciabatta par",yes,yes
+regional,"Approve morning bake",yes,yes
+regional,"Skip rain-day extra",no,no
+regional,"Alert stockout risk",yes,yes
+regional,"Order 12 multigrain loaves",yes,yes
+regional,"Restock pretzels at noon",yes,yes
+regional,"Hold cinnamon buns",no,no
+regional,"Discount evening bagels",yes,yes
+regional,"Increase holiday challah",yes,yes
+regional,"Cancel rye surplus",no,no
+new_store,"Order 15 sourdough boules",no,yes
+new_store,"Restock croissants at 3pm",no,yes
+new_store,"Flag vegan muffins",no,yes
+new_store,"Approve afternoon bake",no,yes
+new_store,"Adjust baguette par",no,yes
+new_store,"Alert flour stockout",no,yes
+new_store,"Discount day-old scones",no,yes
+new_store,"Increase weekend brioche",no,yes
+new_store,"Hold olive focaccia",yes,yes

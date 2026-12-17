@@ -1,24 +1,24 @@
 # apoptosis
 
+**apoptosis** is a capability-driven automated release-gating engine (**`SHIP`** vs. **`DO NOT SHIP`**) for machine learning models, AI agents, and LLM pipelines.
 
-**apoptosis** is a general-purpose automated release-gating engine (**`SHIP`** vs. **`DO NOT SHIP`**) for machine learning models, AI agents, and LLM pipelines.
+Instead of leaving deployment decisions to gut instinct or static accuracy averages that hide catastrophic edge cases, `apoptosis` sits inside your CI/CD pipeline (GitHub Actions, GitLab CI, Databricks workflows) and composes orthogonal evaluation capabilities along four axes (see [capability_matrix.md](knowledge_base/capabilities/capability_matrix.md)):
 
-Instead of leaving deployment decisions to gut instinct or static accuracy averages that hide catastrophic edge cases, `apoptosis` sits inside your CI/CD pipeline (GitHub Actions, GitLab CI, Databricks workflows) and acts as a strict statistical, quality, financial, and SLA checkpoint before any Challenger model replaces a production Champion.
+1. **Evaluation Topology:** `1-model` (cold start), `2-model-paired`, `2-model-unpaired` (shadow), `label-free-drift`
+2. **Grader / Oracle:** `single-human`, `multi-human`, `llm-judge`, `llm-jury`, `deterministic-rules`, `ground-truth-numeric`, `ground-truth-censored`, `ground-truth-classification`, `agent-trajectory`
+3. **Gate Objective:** `superiority`, `target-floor`, `non-inferiority`, `pareto-sla`
+4. **Cross-Cutting Modifiers:** `multi-slice` (Holm-Bonferroni), `multi-dimensional`
 
 ---
 
-## What `apoptosis` Checks
+## Architecture (3-Layer Separation)
 
-1. **Statistical Significance & Slice Safety (`apoptosis.stats`)**
-   - Runs **paired bootstrapping** and **Holm-Bonferroni** multiple-testing corrections across hundreds of data slices (SKUs, user cohorts, task categories).
-   - Catches silent segment cannibalization even when overall averages look flat or improved.
-2. **Debiased LLM-as-a-Judge (`apoptosis.judge`)**
-   - Enforces **position-swapped pairwise grading** `(A, B)` and `(B, A)` to neutralize position bias.
-   - Checks **Cohen's Kappa** agreement against a golden human-labeled dataset and halts the pipeline if the judge drifts.
-3. **Domain Cost Simulation (`apoptosis.cost`)**
-   - Plugs predictions into a domain cost simulator (e.g., `NewsvendorSimulator` for perishable inventory waste vs. stockout/churn) to verify real-world financial margin gains rather than just academic metrics like RMSE.
-4. **Operational SLA Guardrails (`apoptosis.sla`)**
-   - Enforces strict **p95 latency**, **throughput**, and **token/request cost** guardrails alongside quality checks.
+1. **`apoptosis.stats` — Pure Statistical Primitives**
+   - Paired differences, standard error, Cohen's $d_z$, paired bootstrap confidence intervals, null-shifted bootstrap $p$-values, and Holm-Bonferroni FWER multiple-testing correction across slices.
+2. **`apoptosis.checks` — Release-Gate Checks & Decision Logic**
+   - Combines statistical primitives with `ComparisonConfig` thresholds to produce `ComparisonResult` / `SliceReport` and `GateVerdict` (`SHIP` vs. `DO NOT SHIP`) for paired comparisons, human-annotation scoring, cold-start target checks, and multi-slice regression checks.
+3. **`apoptosis.evaluation` — Capability-Driven Orchestration**
+   - Resolves `EvaluationConfig` + data sources (`csv`, `json`, `jsonl`, `parquet`, `mlflow://`, `opik://`) via `apoptosis.capabilities` into an executable plan (`summarize_plan`, `evaluate_from_config`).
 
 ---
 
@@ -34,73 +34,57 @@ uv sync --extra parquet --extra mlflow --extra opik
 
 ## Quickstart
 
-### 1. CLI in CI/CD (`uv run apoptosis gate`)
+### 1. CLI (`compare`, `plan`, `evaluate`)
 
-Compare Champion and Challenger evaluation runs (JSON, JSONL, CSV, Parquet, or `mlflow://` / `opik://` URIs). Exits with `0` for **`SHIP`** or `1` for **`DO NOT SHIP`**:
+#### `apoptosis compare`
+Compare Champion vs. Challenger outputs or scores against human annotations and exit with `0` for **`SHIP`** or `1` for **`DO NOT SHIP`**:
 
 ```bash
-uv run apoptosis gate \
-  --champion path/to/champion.json \
-  --challenger path/to/challenger.json \
-  --metric score \
-  --slice-col sku_id \
-  --max-p95-ms 250 \
+uv run apoptosis compare \
+  --input data/sample_eval.csv \
+  --config evaluation_config.yaml \
   --json
 ```
 
-### 2. Built-In Reference Benchmark (`uv run apoptosis benchmark`)
-
-Run the included end-to-end **supermarket fresh-bread fulfillment simulation** (120 SKUs, censored stockout demand, Store Manager Co-Pilot with position-swapped LLM judge & golden human labels, Newsvendor waste-vs.-churn math, and SLA checks):
+#### `apoptosis plan`
+Inspect an `EvaluationConfig` YAML/JSON file and data source to preview resolved capabilities, scenarios, and checks:
 
 ```bash
-# Run a strong challenger (expected: SHIP, exit 0)
-uv run apoptosis benchmark --scenario ship
-
-# Run a deceptive challenger with lower RMSE that loses money / breaks a slice (expected: DO NOT SHIP, exit 1)
-uv run apoptosis benchmark --scenario regression
+uv run apoptosis plan --config evaluation_config.yaml
 ```
 
-### 3. Python SDK
+#### `apoptosis evaluate`
+Load evaluation records from a configured source (local file, `mlflow://`, or `opik://`), run the resolved checks, and output the release verdict (`0` for **`SHIP`**, `1` for **`DO NOT SHIP`**):
+
+```bash
+uv run apoptosis evaluate --config evaluation_config.yaml --json
+```
+
+### 2. Python SDK
 
 ```python
 import pandas as pd
 from apoptosis import (
-    GateConfig,
-    NewsvendorSimulator,
-    ReleaseGate,
+    ComparisonConfig,
+    EvaluationConfig,
+    GateVerdict,
+    evaluate_from_config,
+    run_paired_comparison_test,
 )
 
-champion_df = pd.read_json("champion.json")
-challenger_df = pd.read_json("challenger.json")
-
-config = GateConfig(
-    metric_col="score",
-    slice_col="sku_id",
-    higher_is_better=True,
-    max_p95_latency_ms=250.0,
+# Direct paired score comparison
+df = pd.read_csv("data/sample_scores.csv")
+result = run_paired_comparison_test(
+    df["champion_score"].to_numpy(),
+    df["challenger_score"].to_numpy(),
+    config=ComparisonConfig(alpha=0.05, n_bootstrap=2000, seed=42),
 )
+print(result.verdict)  # GateVerdict.SHIP or GateVerdict.DO_NOT_SHIP
 
-gate = ReleaseGate(
-    config=config,
-    cost_simulator=NewsvendorSimulator(
-        unit_price=4.50,
-        unit_cost=1.40,
-        salvage_value=0.30,
-        stockout_penalty=2.00,
-    ),
-)
-
-decision = gate.evaluate(champion_df, challenger_df)
-print(decision.verdict)  # GateVerdict.SHIP or GateVerdict.DO_NOT_SHIP
-```
-
----
-
-## Docker
-
-```bash
-docker build -t apoptosis:latest .
-docker run --rm apoptosis:latest benchmark --scenario ship
+# Config-driven capability evaluation
+cfg = EvaluationConfig.from_file("evaluation_config.yaml")
+report = evaluate_from_config(cfg)
+print(report.verdict)
 ```
 
 ---
@@ -113,34 +97,35 @@ apoptosis/
 ├── Dockerfile
 ├── AGENTS.md
 ├── README.md
+├── evaluation_config.yaml
+├── knowledge_base/
+│   └── capabilities/
+│       └── capability_matrix.md
+├── data/
+│   ├── sample_eval.csv
+│   ├── sample_prefs.jsonl
+│   └── sample_scores.csv
 ├── src/
 │   └── apoptosis/
 │       ├── __init__.py
-│       ├── benchmark.py
-│       ├── gate.py
+│       ├── capabilities.py
+│       ├── config.py
+│       ├── evaluator.py
 │       ├── loaders.py
 │       ├── models.py
-│       ├── sla.py
-│       ├── cli/
-│       ├── judge/
-│       ├── simulation/
-│       ├── stats/
-│       └── utils/
-├── tutorial/
-│   ├── 01_censored_demand/
-│   ├── 02_newsvendor_economics/
-│   ├── 03_flat_tests_and_risk/
-│   ├── 04_slm_copilot_lora_dpo/
-│   ├── 05_quantization_serving/
-│   └── 06_end_to_end_gate/
-├── data/
-│   └── synthetic_grocery/
+│       ├── stats/          # Layer 1: pure statistical primitives
+│       ├── checks/         # Layer 2: gate checks & decision logic
+│       ├── evaluation/     # Layer 3: config-driven orchestration & scoring
+│       ├── cli/            # `apoptosis` CLI (`compare`, `plan`, `evaluate`)
+│       ├── judge/          # Planned: LLM-as-a-Judge & human panel calibration
+│       ├── simulation/     # Planned: domain cost & censoring simulators
+│       └── utils/          # Deterministic hashing & seed utilities
 └── tests/
-    ├── test_cost.py
-    ├── test_gate_and_benchmark.py
-    ├── test_judge.py
-    ├── test_sla.py
-    └── test_stats.py
+    ├── adversarial/
+    ├── test_capabilities.py
+    ├── test_cli.py
+    ├── test_comparator.py
+    └── test_evaluation_pipeline.py
 ```
 
 ---

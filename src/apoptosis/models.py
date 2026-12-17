@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from enum import Enum
 from pathlib import Path
 
@@ -51,8 +52,11 @@ class ComparisonConfig(BaseModel):
         suffix = file_path.suffix.lower()
         if suffix in {".yaml", ".yml"}:
             data = yaml.safe_load(file_path.read_text(encoding="utf-8")) or {}
-            return cls.model_validate(data)
-        return cls.model_validate_json(file_path.read_text(encoding="utf-8"))
+        else:
+            data = json.loads(file_path.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and isinstance(data.get("hyperparameters"), dict):
+            data = data["hyperparameters"]
+        return cls.model_validate(data)
 
 
 class ComparisonResult(BaseModel):

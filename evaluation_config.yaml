@@ -1,0 +1,40 @@
+# =============================================================================
+# apoptosis Evaluation Configuration
+# =============================================================================
+# Single unified config used by `apoptosis plan`, `apoptosis evaluate`, and
+# `apoptosis compare --config evaluation_config.yaml`.
+# =============================================================================
+
+data:
+  source:
+    # Point to your data (local file, mlflow://<run_id>, or opik://<dataset_name>)
+    #   uri: data/sample_eval.csv
+    #   uri: mlflow://a1b2c3d4e5f6
+    #   uri: opik://bread-copilot-golden-v1
+    uri: data/sample_eval.csv
+    # tracking_uri: http://localhost:5000   # Optional MLflow tracking URI or Opik host
+    # workspace: default                    # Optional Opik workspace
+    # artifact_path: eval_results.json      # Optional MLflow artifact path
+
+  columns:
+    champion_col: champion_output
+    challenger_col: challenger_output
+    paired_items: true
+    human_annotation_cols:
+      - human_annotation
+    # llm_judge_cols: []
+    # position_swapped_judge: false
+    # slice_col: sku_id
+    # secondary_metric_cols: []
+    # efficiency_cols: []
+
+hyperparameters:
+  metric_name: exact_match
+  higher_is_better: true
+  alpha: 0.05
+  min_mean_diff: 0.01
+  min_effect_size: 0.2
+  n_bootstrap: 2000
+  # seed: null
+  # target_floor: 0.85                      # Required when evaluating 1 model (cold start)
+  # non_inferiority_margin: 0.05

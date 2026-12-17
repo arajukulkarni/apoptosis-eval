@@ -1,0 +1,14 @@
+[
+  {"input": "Order 10 loaves sourdough", "champion_output": "hold", "challenger_output": "approve", "human_annotation": "approve", "rule_pass": true},
+  {"input": "Order 24 croissants", "champion_output": "hold", "challenger_output": "approve", "human_annotation": "approve", "rule_pass": true},
+  {"input": "Restock baguettes at 2pm", "champion_output": "reject", "challenger_output": "approve", "human_annotation": "approve", "rule_pass": true},
+  {"input": "Flag gluten-free bread", "champion_output": "approve", "challenger_output": "flag", "human_annotation": "flag", "rule_pass": true},
+  {"input": "Discount day-old rolls", "champion_output": "approve", "challenger_output": "approve", "human_annotation": "approve", "rule_pass": true},
+  {"input": "Cancel brioche surplus", "champion_output": "hold", "challenger_output": "cancel", "human_annotation": "cancel", "rule_pass": true},
+  {"input": "Increase weekend rye", "champion_output": "hold", "challenger_output": "approve", "human_annotation": "approve", "rule_pass": true},
+  {"input": "Hold focaccia batch", "champion_output": "approve", "challenger_output": "hold", "human_annotation": "hold", "rule_pass": true},
+  {"input": "Adjust ciabatta par", "champion_output": "reject", "challenger_output": "approve", "human_annotation": "approve", "rule_pass": true},
+  {"input": "Approve morning bake", "champion_output": "approve", "challenger_output": "approve", "human_annotation": "approve", "rule_pass": true},
+  {"input": "Skip rain-day extra", "champion_output": "approve", "challenger_output": "skip", "human_annotation": "skip", "rule_pass": true},
+  {"input": "Alert stockout risk", "champion_output": "hold", "challenger_output": "hold", "human_annotation": "flag", "rule_pass": false}
+]

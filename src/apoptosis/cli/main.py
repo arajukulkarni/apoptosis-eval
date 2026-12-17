@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import click
 import pandas as pd  # type: ignore[import-untyped]
 
+from apoptosis.checks.paired import run_human_annotation_test as compare_with_human_annotations
+from apoptosis.checks.paired import run_paired_comparison_test as compare_paired_scores
+from apoptosis.config import EvaluationConfig
+from apoptosis.evaluation import evaluate_from_config, summarize_plan
 from apoptosis.models import ComparisonConfig, ComparisonResult, GateVerdict
-from apoptosis.stats.comparator import compare_paired_scores, compare_with_human_annotations
 
 
 def _load_dataframe(path: Path) -> pd.DataFrame:
@@ -90,7 +94,7 @@ def main() -> None:
     "config_path",
     default=None,
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
-    help="Path to YAML or JSON shipping config file (e.g., shipping_config.yaml).",
+    help="Path to YAML or JSON config file (e.g., evaluation_config.yaml).",
 )
 @click.option("--alpha", default=0.05, show_default=True, type=float, help="Significance level.")
 @click.option(
@@ -214,3 +218,81 @@ def compare_cmd(
         click.echo(_format_summary(result))
 
     raise SystemExit(0 if result.verdict is GateVerdict.SHIP else 1)
+
+
+@main.command("plan")
+@click.option(
+    "--config",
+    "-c",
+    "config_path",
+    required=True,
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    help="Path to EvaluationConfig YAML/JSON file (e.g., evaluation_config.yaml).",
+)
+@click.option(
+    "--no-validate-data",
+    is_flag=True,
+    default=False,
+    help="Resolve capabilities from config without loading the data source.",
+)
+@click.option("--json", "as_json", is_flag=True, default=False, help="Output plan as JSON.")
+def plan_cmd(config_path: Path, no_validate_data: bool, as_json: bool) -> None:
+    """Inspect a YAML config + data source and offer the possible evaluation capabilities."""
+    cfg = EvaluationConfig.from_file(config_path)
+    try:
+        summary = summarize_plan(cfg, validate_data=not no_validate_data)
+    except (ValueError, FileNotFoundError, ImportError) as exc:
+        raise click.ClickException(str(exc)) from exc
+
+    if as_json:
+        click.echo(json.dumps(summary, indent=2))
+        return
+
+    click.echo(f"Source:       {summary['source_uri']}")
+    if summary["rows"] is not None:
+        click.echo(f"Rows:         {summary['rows']}")
+    click.echo(f"Topology:     {summary['topology']}")
+    click.echo(f"Graders:      {', '.join(summary['graders'])}")
+    click.echo(f"Scenarios:    {summary['scenario_ids']}")
+    click.echo("Checks:")
+    for chk in summary["enabled_checks"]:
+        click.echo(f"  - {chk}")
+    for warn in summary["warnings"]:
+        click.echo(f"Warning:      {warn}")
+
+
+@main.command("evaluate")
+@click.option(
+    "--config",
+    "-c",
+    "config_path",
+    required=True,
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    help="Path to EvaluationConfig YAML/JSON file (e.g., evaluation_config.yaml).",
+)
+@click.option("--json", "as_json", is_flag=True, default=False, help="Output report as JSON.")
+def evaluate_cmd(config_path: Path, as_json: bool) -> None:
+    """Load data from config (file/mlflow/opik), run offered checks, and output verdict."""
+    cfg = EvaluationConfig.from_file(config_path)
+    try:
+        report = evaluate_from_config(cfg)
+    except (ValueError, FileNotFoundError, ImportError) as exc:
+        raise click.ClickException(str(exc)) from exc
+
+    if as_json:
+        click.echo(report.model_dump_json(indent=2))
+    else:
+        click.echo(f"Topology:     {report.plan.topology.value}")
+        click.echo(f"Scenarios:    {report.plan.scenario_ids}")
+        if report.overall is not None:
+            click.echo("---")
+            click.echo(_format_summary(report.overall))
+        if report.slices is not None:
+            click.echo("---")
+            click.echo(f"Slices:       {report.slices.reason}")
+        click.echo("---")
+        click.echo(f"Final Verdict: {report.verdict.value}")
+        if report.unsupported_scenarios:
+            click.echo(f"Pending impl:  scenarios {report.unsupported_scenarios}")
+
+    raise SystemExit(0 if report.verdict is GateVerdict.SHIP else 1)
