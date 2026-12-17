@@ -14,6 +14,15 @@
    - Multi-dimensional non-inferiority safeguard checks (`non_inferiority.py`)
 3. **`apoptosis.evaluation` & `apoptosis.cli`** — Config-driven orchestrator (`runner.py`, `scoring.py`) and CLI (`apoptosis compare`, `apoptosis plan`, `apoptosis evaluate`). Both `compare` and `evaluate` support `--short` (key results only) and `--long` (default full output) for plain-text and `--json` output.
 
+## What `Topology` Means
+
+In `src/apoptosis/capabilities.py`, `Topology` describes how models and annotations are structured in your evaluation dataset:
+
+- **`1-model` (`SINGLE_MODEL`)**: Only one model (`has_champion` or `has_challenger`, not both) is present. Used for cold-start / quality-floor evaluation against `hyperparameters.target_floor` (e.g., Scenario 3).
+- **`2-model-paired` (`TWO_MODEL_PAIRED`)**: Both `has_champion` and `has_challenger` are present, `paired_items` is `true` (both models evaluated on the exact same items), and at least one grader/annotation exists. Used for paired Champion vs. Challenger tests (e.g., Scenario 1).
+- **`2-model-unpaired` (`TWO_MODEL_UNPAIRED`)**: Both `has_champion` and `has_challenger` are present with at least one grader, but `paired_items` is `false` (models are evaluated on separate item sets; planned Scenario 19).
+- **`label-free-drift` (`LABEL_FREE_DRIFT`)**: Both `has_champion` and `has_challenger` are present, but no graders or annotations are available (`GraderType.NONE`). Routes to distribution-drift checks (planned Scenario 20).
+
 ## Implemented Scenarios
 
 See [scenarios_implemented.md](scenarios_implemented.md) for full mathematical definitions, YAML configurations, sample datasets, and CLI commands for all currently implemented scenarios:

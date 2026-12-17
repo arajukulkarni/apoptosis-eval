@@ -7,6 +7,7 @@ This guide documents all scenarios currently executable end-to-end via `apoptosi
 ## Scenario 1: Single Human + Champion + Challenger (`2-model-paired`)
 
 - **Topology:** `2-model-paired`
+- **Minimum Columns Needed:** Either (`champion_col` + `challenger_col` + 1 `human_annotation_cols` entry) OR (1 `human_annotation_cols` entry containing `"champion"`/`"challenger"`/`"tie"` pairwise preferences with `champion_col`/`challenger_col` omitted).
 - **Objective:** Superiority ($p < \alpha$, $\bar{d} > 0$, $\bar{d} \ge \text{min\_mean\_diff}$, $d_z \ge \text{min\_effect\_size}$)
 - **Math:**
   For paired items $i = 1, \dots, n$, let $d_i = \text{challenger}_i - \text{champion}_i$ (or $\text{champion}_i - \text{challenger}_i$ when `higher_is_better: false`).
@@ -67,6 +68,7 @@ Primary:    SHIP (mean_diff=+0.2000, p=0.0150, dz=0.6500)
 ## Scenario 3: Single Human + 1 Model Cold Start (`1-model`)
 
 - **Topology:** `1-model`
+- **Minimum Columns Needed:** `challenger_col` (or `champion_col`) + 1 `human_annotation_cols` entry (plus `hyperparameters.target_floor`).
 - **Objective:** Target quality floor ($\mu > T$)
 - **Math:**
   Compares the single model's per-item scores $x_i$ against the constant quality floor $T$ (`hyperparameters.target_floor`) by testing $d_i = x_i - T$ (or $T - x_i$ when `higher_is_better: false`) with the same paired bootstrap superiority gate.
@@ -107,6 +109,7 @@ uv run apoptosis evaluate --config /tmp/apoptosis_cold_start.yaml --short
 ## Scenario 14: Deterministic Rules / Assertions (Partial)
 
 - **Topology:** `1-model` or `2-model-paired`
+- **Minimum Columns Needed:** `rule_cols` (at least 1 column) + `challenger_col` (or `champion_col` + `challenger_col`); if model columns are non-numeric strings, `human_annotation_cols` is also required.
 - **Grader:** `deterministic-rules`
 - **Current Scope:** Supports exact-match and numeric rule/pass-rate columns (`rule_cols`, e.g., `data/sample_rules.json`). Full programmatic assertion engines (JSON schema validation, SQL execution, regex/citation checkers) are planned.
 
@@ -129,6 +132,7 @@ uv run apoptosis compare --input data/sample_rules.json --mode exact-match --con
 ## Scenario 15: Multi-Dimensional Non-Inferiority Safeguards ($-\Delta$)
 
 - **Topology:** Any (`1-model` or `2-model-paired`)
+- **Minimum Columns Needed:** Primary scenario columns (e.g., Scenario 1 or 3) + `safeguards` (at least 1 item with `name`, `champion_col`, `challenger_col`).
 - **Objective:** Primary metric superiority **plus** secondary safeguard non-inferiority ($\text{CI}_{\text{lower}} > -\Delta$).
 - **Math:**
   For each configured safeguard metric $k$ with margin $\Delta_k \ge 0$:
@@ -210,6 +214,7 @@ uv run apoptosis evaluate --config /tmp/apoptosis_safeguards.yaml --short
 ## Scenario 16: Multi-Slice / Subgroup Evaluation (Holm-Bonferroni)
 
 - **Topology:** Any (`1-model` or `2-model-paired`) with `slice_col`
+- **Minimum Columns Needed:** Primary scenario columns (e.g., Scenario 1, 3, or 14) + `slice_col` (with at least 1 slice having `>= 2` rows).
 - **Objective:** Catch subgroup cannibalization hidden by aggregate averages.
 - **Math:**
   1. Run paired bootstrap tests independently on each slice $s \in \{1, \dots, m\}$ (requiring $\ge 2$ observations per slice) to obtain raw $p$-values $p_1, \dots, p_m$.
