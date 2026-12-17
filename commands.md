@@ -28,15 +28,31 @@ Run the full unit + adversarial suite, linter, and type checker:
 
 ## 2. CLI Commands for Implemented Capabilities
 
-Implemented execution paths in `apoptosis.evaluation.runner` (`evaluate_from_config`) cover **Scenarios 1, 3, 14 (partial), and 16** (with `apoptosis compare` also supporting Scenario 1 directly).
+> **Tip (`--short` / `--long`):** Both `apoptosis compare` and `apoptosis evaluate` support `--short` (key results only, works with or without `--json`) and `--long` (full detailed output, default). Passing both `--short` and `--long` raises a usage error.
 
-### `apoptosis compare` (Scenario 1 — Paired Champion vs. Challenger)
+Implemented execution paths in `apoptosis.evaluation.runner` (`evaluate_from_config`) cover **Scenarios 1, 3, 14 (partial), 15, and 16** (with `apoptosis compare` also supporting Scenario 1 directly).
+
+### Scenario 1: Single Human + Champion + Challenger
 
 ```bash
 # Exact-match comparison against human annotations (returns exit 0 = SHIP, 1 = DO NOT SHIP)
 uv run apoptosis compare \
   --input data/sample_eval.csv \
   --config evaluation_config.yaml \
+  --short
+uv run apoptosis compare \
+  --input data/sample_eval.csv \
+  --config evaluation_config.yaml \
+  --short \
+  --json
+uv run apoptosis compare \
+  --input data/sample_eval.csv \
+  --config evaluation_config.yaml \
+  --long
+uv run apoptosis compare \
+  --input data/sample_eval.csv \
+  --config evaluation_config.yaml \
+  --long \
   --json
 
 # Numeric paired scores comparison (auto-detects numeric scores; shows regression on sample_scores.csv)
@@ -53,50 +69,32 @@ uv run apoptosis compare \
   --config evaluation_config.yaml \
   --json
 
-# Deterministic rule/label exact-match comparison (JSON; returns SHIP)
-uv run apoptosis compare \
-  --input data/sample_rules.json \
-  --mode exact-match \
-  --config evaluation_config.yaml \
-  --json
-
 # Numeric paired latency comparison with lower-is-better (ms)
 uv run apoptosis compare \
   --input data/sample_latency_slices.csv \
   --mode scores \
   --lower-is-better \
   --json
-```
 
-### `apoptosis plan` (Capability & Scenario Resolution)
-
-```bash
 # Inspect EvaluationConfig + validate columns against data/sample_eval.csv
 uv run apoptosis plan --config evaluation_config.yaml
-
-# JSON output
 uv run apoptosis plan --config evaluation_config.yaml --json
-
-# Resolve capabilities from config without loading the data source
 uv run apoptosis plan --config evaluation_config.yaml --no-validate-data
+
+# Config-driven evaluation pipeline (exit 0 = SHIP, 1 = DO NOT SHIP)
+uv run apoptosis evaluate --config evaluation_config.yaml --short
+uv run apoptosis evaluate --config evaluation_config.yaml --short --json
+uv run apoptosis evaluate --config evaluation_config.yaml --long
+uv run apoptosis evaluate --config evaluation_config.yaml --long --json
+
+# Scenario 1 unit & CLI tests
+.venv/bin/pytest -k "test_cli_plan_and_evaluate_with_evaluation_config or test_clear_improvement_ships"
 ```
 
-### `apoptosis evaluate` (Config-Driven Evaluation Pipeline)
+### Scenario 3: Single Human + 1 Model (Cold Start)
 
 ```bash
-# Run Scenario 1 (paired exact-match) from evaluation_config.yaml
-uv run apoptosis evaluate --config evaluation_config.yaml --json
-
-# Human-readable report (exit 0 = SHIP, 1 = DO NOT SHIP)
-uv run apoptosis evaluate --config evaluation_config.yaml
-```
-
-### Scenario 3 (Cold Start), Scenario 14 (Rules), & Scenario 16 (Multi-Slice Holm-Bonferroni) via `apoptosis evaluate`
-
-`evaluation_config.yaml` defaults to Scenario 1 (`data/sample_eval.csv`). To exercise Scenarios 3, 14, or 16 via `apoptosis evaluate`, point a config at `data/sample_cold_start.csv`, `data/sample_rules.json`, `data/sample_scores.csv`, or `data/sample_latency_slices.csv`:
-
-```bash
-# Scenario 3 (1-model cold start on data/sample_cold_start.csv -> SHIP)
+# 1-model cold start against target_floor on data/sample_cold_start.csv (-> SHIP)
 cat <<'EOF' > /tmp/apoptosis_cold_start.yaml
 data:
   source:
@@ -110,9 +108,94 @@ hyperparameters:
   n_bootstrap: 200
   seed: 42
 EOF
-uv run apoptosis evaluate --config /tmp/apoptosis_cold_start.yaml --json
+uv run apoptosis evaluate --config /tmp/apoptosis_cold_start.yaml --short
+uv run apoptosis evaluate --config /tmp/apoptosis_cold_start.yaml --short --json
+uv run apoptosis evaluate --config /tmp/apoptosis_cold_start.yaml --long
+uv run apoptosis evaluate --config /tmp/apoptosis_cold_start.yaml --long --json
 
-# Scenario 3 + Scenario 16 (cold start + cohort slices -> DO NOT SHIP on 'new_store')
+# Scenario 3 unit & pipeline tests
+.venv/bin/pytest tests/test_evaluation_pipeline.py -k "test_evaluate_from_config_single_model_cold_start or test_sample_datasets_evaluate_from_config"
+```
+
+### Scenario 14: Deterministic Rules / Assertions (Partial)
+
+```bash
+# Deterministic rule/label exact-match comparison (JSON; returns SHIP)
+uv run apoptosis compare \
+  --input data/sample_rules.json \
+  --mode exact-match \
+  --config evaluation_config.yaml \
+  --short
+uv run apoptosis compare \
+  --input data/sample_rules.json \
+  --mode exact-match \
+  --config evaluation_config.yaml \
+  --short \
+  --json
+uv run apoptosis compare \
+  --input data/sample_rules.json \
+  --mode exact-match \
+  --config evaluation_config.yaml \
+  --long \
+  --json
+
+# Exact-match comparison on CSV
+uv run apoptosis compare \
+  --input data/sample_eval.csv \
+  --mode exact-match \
+  --config evaluation_config.yaml \
+  --short
+uv run apoptosis compare \
+  --input data/sample_eval.csv \
+  --mode exact-match \
+  --config evaluation_config.yaml \
+  --long
+
+# Scenario 14 capability resolution test (case: has_deterministic_rules=True)
+.venv/bin/pytest tests/test_capabilities.py -k "test_resolve_all_20_scenarios"
+```
+
+### Scenario 15: Multi-Dimensional Non-Inferiority Safeguards (-Delta)
+
+```bash
+# Multi-dimensional non-inferiority safeguards on data/sample_safeguards.csv (-> DO NOT SHIP on hallucination)
+cat <<'EOF' > /tmp/apoptosis_safeguards.yaml
+data:
+  source:
+    uri: data/sample_safeguards.csv
+  columns:
+    champion_col: champion_output
+    challenger_col: challenger_output
+    human_annotation_cols: [human_annotation]
+    safeguards:
+      - name: safety
+        champion_col: champion_safety
+        challenger_col: challenger_safety
+        higher_is_better: true
+      - name: hallucination
+        champion_col: champion_hallucination
+        challenger_col: challenger_hallucination
+        higher_is_better: false
+        margin: 0.05
+hyperparameters:
+  alpha: 0.05
+  n_bootstrap: 300
+  seed: 42
+EOF
+uv run apoptosis evaluate --config /tmp/apoptosis_safeguards.yaml --short
+uv run apoptosis evaluate --config /tmp/apoptosis_safeguards.yaml --short --json
+uv run apoptosis evaluate --config /tmp/apoptosis_safeguards.yaml --long
+uv run apoptosis evaluate --config /tmp/apoptosis_safeguards.yaml --long --json
+
+# Scenario 15 unit, adversarial, & pipeline tests
+.venv/bin/pytest tests/test_non_inferiority.py tests/adversarial/test_adversarial_non_inferiority.py
+.venv/bin/pytest tests/test_evaluation_pipeline.py -k "non_inferiority or safeguard or scenario_15"
+```
+
+### Scenario 16: Multi-Slice / Subgroup Evaluation (Holm-Bonferroni)
+
+```bash
+# Cold start + cohort slices on data/sample_cold_start.csv (-> DO NOT SHIP on 'new_store')
 cat <<'EOF' > /tmp/apoptosis_cold_start_slices.yaml
 data:
   source:
@@ -127,9 +210,12 @@ hyperparameters:
   n_bootstrap: 200
   seed: 42
 EOF
-uv run apoptosis evaluate --config /tmp/apoptosis_cold_start_slices.yaml --json
+uv run apoptosis evaluate --config /tmp/apoptosis_cold_start_slices.yaml --short
+uv run apoptosis evaluate --config /tmp/apoptosis_cold_start_slices.yaml --short --json
+uv run apoptosis evaluate --config /tmp/apoptosis_cold_start_slices.yaml --long
+uv run apoptosis evaluate --config /tmp/apoptosis_cold_start_slices.yaml --long --json
 
-# Scenario 1 + Scenario 16 with higher_is_better: false (latency ms -> DO NOT SHIP on 'apac')
+# Paired latency slices with higher_is_better: false on data/sample_latency_slices.csv (-> DO NOT SHIP on 'apac')
 cat <<'EOF' > /tmp/apoptosis_latency_slices.yaml
 data:
   source:
@@ -146,16 +232,13 @@ hyperparameters:
   n_bootstrap: 200
   seed: 42
 EOF
-uv run apoptosis evaluate --config /tmp/apoptosis_latency_slices.yaml --json
+uv run apoptosis evaluate --config /tmp/apoptosis_latency_slices.yaml --short
+uv run apoptosis evaluate --config /tmp/apoptosis_latency_slices.yaml --short --json
+uv run apoptosis evaluate --config /tmp/apoptosis_latency_slices.yaml --long
+uv run apoptosis evaluate --config /tmp/apoptosis_latency_slices.yaml --long --json
 
-# Run all sample dataset pipeline checks via pytest
-.venv/bin/pytest -k "test_sample_datasets_evaluate_from_config"
-
-# Scenario 3 (1-model cold start vs. target_floor)
-.venv/bin/pytest -k "test_evaluate_from_config_single_model_cold_start"
-
-# Scenario 16 (multi-slice Holm-Bonferroni on data/sample_scores.csv)
-.venv/bin/pytest -k "test_evaluate_slices_catches_cannibalization or test_evaluate_from_config_with_slices or test_cold_start_with_slices_runs_scenario_16"
+# Scenario 16 unit & pipeline tests
+.venv/bin/pytest tests/test_evaluation_pipeline.py -k "test_holm_bonferroni or test_evaluate_slices_catches_cannibalization or test_evaluate_from_config_with_slices or test_cold_start_with_slices_runs_scenario_16 or test_sample_datasets_evaluate_from_config"
 ```
 
 ---
@@ -184,7 +267,7 @@ Every scenario in `knowledge_base/capabilities/capability_matrix.md` is resolved
 | 12 | Actual Outcome Subject to Stockout vs. Forecast | `[Plan Only / Planned]` | `.venv/bin/pytest tests/test_capabilities.py -k "test_resolve_all_20_scenarios"` (case: `has_censored_outcomes=True`) |
 | 13 | Actual Labels vs. Classification / Ranking | `[Plan Only / Planned]` | `.venv/bin/pytest tests/test_capabilities.py -k "test_resolve_all_20_scenarios"` (case: `has_ground_truth_labels=True`) |
 | 14 | Deterministic Rules / Assertions + 1 or 2 Models | `[Implemented - Partial]` | `uv run apoptosis compare --input data/sample_rules.json --mode exact-match --config evaluation_config.yaml --json` <br> `uv run apoptosis compare --input data/sample_eval.csv --mode exact-match --config evaluation_config.yaml` <br> `.venv/bin/pytest tests/test_capabilities.py -k "test_resolve_all_20_scenarios"` (case: `has_deterministic_rules=True`) |
-| 15 | Multi-Dimensional / Non-Inferiority Eval | `[Plan Only / Planned]` | `.venv/bin/pytest tests/test_capabilities.py -k "test_resolve_all_20_scenarios"` (case: `has_secondary_metrics=True`) |
+| 15 | Multi-Dimensional / Non-Inferiority Eval | `[Implemented]` | `uv run apoptosis evaluate --config /tmp/apoptosis_safeguards.yaml --json` <br> `.venv/bin/pytest tests/test_non_inferiority.py tests/adversarial/test_adversarial_non_inferiority.py` <br> `.venv/bin/pytest tests/test_evaluation_pipeline.py -k "scenario_15 or safeguard"` |
 | 16 | Multi-Slice / Subgroup Evaluation (Holm-Bonferroni) | `[Implemented]` | `data/sample_cold_start.csv` & `data/sample_latency_slices.csv` via `apoptosis evaluate` (see above) <br> `.venv/bin/pytest tests/test_evaluation_pipeline.py -k "test_holm_bonferroni or test_evaluate_slices_catches_cannibalization or test_evaluate_from_config_with_slices or test_cold_start_with_slices_runs_scenario_16 or test_sample_datasets_evaluate_from_config"` |
 | 17 | Quality vs. Efficiency (Pareto Eval) | `[Plan Only / Planned]` | `.venv/bin/pytest tests/test_capabilities.py -k "test_resolve_all_20_scenarios"` (case: `has_efficiency_metrics=True`) |
 | 18 | Agentic / Multi-Step Trajectory Eval | `[Plan Only / Planned]` | `.venv/bin/pytest tests/test_capabilities.py -k "test_resolve_all_20_scenarios"` (case: `has_agent_trajectory=True`) |
@@ -200,5 +283,5 @@ Every scenario in `knowledge_base/capabilities/capability_matrix.md` is resolved
 ### Quick Run: All Implemented Pipeline & CLI Tests
 
 ```bash
-.venv/bin/pytest tests/test_evaluation_pipeline.py tests/test_cli.py tests/test_comparator.py
+.venv/bin/pytest tests/test_evaluation_pipeline.py tests/test_cli.py tests/test_comparator.py tests/test_non_inferiority.py
 ```

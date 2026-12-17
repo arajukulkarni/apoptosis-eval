@@ -132,3 +132,54 @@ def test_cli_compare_with_yaml_config(tmp_path: Path) -> None:
     assert res.exit_code == 0
     assert "Metric:           exact_match" in res.output
     assert "Verdict:          SHIP" in res.output
+
+
+def test_cli_compare_short_and_long_verbosity_flags(tmp_path: Path) -> None:
+    csv_path = tmp_path / "eval.csv"
+    rows = ["champion_output,challenger_output,human_annotation"]
+    rows.extend(["no,yes,yes"] * 10)
+    rows.extend(["yes,yes,yes", "no,no,no"])
+    csv_path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+    runner = CliRunner()
+
+    # --short text: single-line verdict + key stats, omits detailed fields
+    short_res = runner.invoke(main, ["compare", "-i", str(csv_path), "--short"])
+    assert short_res.exit_code == 0
+    line = short_res.output.strip()
+    assert line.startswith("Verdict: SHIP (mean_diff=+")
+    assert "p=" in line
+    assert "dz=" in line
+    assert "Standard error:" not in short_res.output
+
+    # --short --json: compact keys only
+    short_json_res = runner.invoke(main, ["compare", "-i", str(csv_path), "--short", "--json"])
+    assert short_json_res.exit_code == 0
+    short_payload = json.loads(short_json_res.output)
+    assert set(short_payload.keys()) == {
+        "verdict",
+        "metric_name",
+        "n",
+        "mean_diff",
+        "p_value",
+        "cohens_dz",
+        "reason",
+    }
+    assert short_payload["verdict"] == "SHIP"
+
+    # --long text and --long --json match full detailed output
+    long_res = runner.invoke(main, ["compare", "-i", str(csv_path), "--long"])
+    assert long_res.exit_code == 0
+    assert "Verdict:          SHIP" in long_res.output
+    assert "Standard error:" in long_res.output
+
+    long_json_res = runner.invoke(main, ["compare", "-i", str(csv_path), "--long", "--json"])
+    assert long_json_res.exit_code == 0
+    long_payload = json.loads(long_json_res.output)
+    assert "standard_error" in long_payload
+    assert "ci_lower" in long_payload
+
+    # --short and --long together raise UsageError
+    conflict_res = runner.invoke(main, ["compare", "-i", str(csv_path), "--short", "--long"])
+    assert conflict_res.exit_code != 0
+    assert "mutually exclusive" in conflict_res.output

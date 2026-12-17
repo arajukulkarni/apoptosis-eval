@@ -7,6 +7,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from apoptosis.capabilities import ResolvedPlan, resolve_capabilities
+from apoptosis.checks.non_inferiority import NonInferiorityReport, run_safeguard_suite
 from apoptosis.checks.paired import run_cold_start_test, run_paired_comparison_test
 from apoptosis.checks.slices import SliceReport, run_slice_regression_test
 from apoptosis.config import EvaluationConfig
@@ -21,6 +22,7 @@ class EvaluationReport(BaseModel):
     plan: ResolvedPlan
     overall: ComparisonResult | None = None
     slices: SliceReport | None = None
+    safeguards: NonInferiorityReport | None = None
     verdict: GateVerdict
     reason: str
     unsupported_scenarios: list[int]
@@ -35,7 +37,8 @@ def evaluate_from_config(cfg: EvaluationConfig) -> EvaluationReport:
 
     overall: ComparisonResult | None = None
     slice_report: SliceReport | None = None
-    supported_now = {1, 3, 14, 16}
+    safeguard_report: NonInferiorityReport | None = None
+    supported_now = {1, 3, 14, 15, 16}
     unsupported = [sid for sid in plan.scenario_ids if sid not in supported_now]
 
     human_col = cols.human_annotation_cols[0] if cols.human_annotation_cols else None
@@ -88,16 +91,28 @@ def evaluate_from_config(cfg: EvaluationConfig) -> EvaluationReport:
             unsupported_scenarios=unsupported,
         )
 
+    if 15 in plan.scenario_ids and cols.safeguards:
+        safeguard_report = run_safeguard_suite(
+            df,
+            cols.safeguards,
+            default_margin=cfg.thresholds.non_inferiority_margin,
+            config=cfg.thresholds,
+        )
+
     final_verdict = overall.verdict
     reason_parts: list[str] = [overall.reason]
     if slice_report is not None and slice_report.verdict is GateVerdict.DO_NOT_SHIP:
         final_verdict = GateVerdict.DO_NOT_SHIP
         reason_parts.append(slice_report.reason)
+    if safeguard_report is not None and safeguard_report.verdict is GateVerdict.DO_NOT_SHIP:
+        final_verdict = GateVerdict.DO_NOT_SHIP
+        reason_parts.append(safeguard_report.reason)
 
     return EvaluationReport(
         plan=plan,
         overall=overall,
         slices=slice_report,
+        safeguards=safeguard_report,
         verdict=final_verdict,
         reason=" ".join(reason_parts),
         unsupported_scenarios=unsupported,

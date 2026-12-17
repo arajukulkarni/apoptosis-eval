@@ -37,13 +37,20 @@ uv sync --extra parquet --extra mlflow --extra opik
 ### 1. CLI (`compare`, `plan`, `evaluate`)
 
 #### `apoptosis compare`
-Compare Champion vs. Challenger outputs or scores against human annotations and exit with `0` for **`SHIP`** or `1` for **`DO NOT SHIP`**:
+Compare Champion vs. Challenger outputs or scores against human annotations and exit with `0` for **`SHIP`** or `1` for **`DO NOT SHIP`**. Use `--short` for key results only or `--long` (default) for full output (works with both text and `--json`):
 
 ```bash
+# Full output (default, equivalent to --long)
 uv run apoptosis compare \
   --input data/sample_eval.csv \
   --config evaluation_config.yaml \
   --json
+
+# Key results only
+uv run apoptosis compare \
+  --input data/sample_eval.csv \
+  --config evaluation_config.yaml \
+  --short
 ```
 
 #### `apoptosis plan`
@@ -54,10 +61,14 @@ uv run apoptosis plan --config evaluation_config.yaml
 ```
 
 #### `apoptosis evaluate`
-Load evaluation records from a configured source (local file, `mlflow://`, or `opik://`), run the resolved checks, and output the release verdict (`0` for **`SHIP`**, `1` for **`DO NOT SHIP`**):
+Load evaluation records from a configured source (local file, `mlflow://`, or `opik://`), run the resolved checks, and output the release verdict (`0` for **`SHIP`**, `1` for **`DO NOT SHIP`**). Supports `--short` (key results only) and `--long` (default full output) for both text and `--json`:
 
 ```bash
-uv run apoptosis evaluate --config evaluation_config.yaml --json
+# Full output (default, equivalent to --long)
+uv run apoptosis evaluate --config evaluation_config.yaml --long --json
+
+# Key results only
+uv run apoptosis evaluate --config evaluation_config.yaml --short
 ```
 
 ### 2. Python SDK

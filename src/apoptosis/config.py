@@ -14,6 +14,28 @@ from apoptosis.loaders import DataSourceConfig
 from apoptosis.models import ComparisonConfig
 
 
+class SafeguardConfig(BaseModel):
+    """Configuration for a secondary safeguard metric checked for non-inferiority."""
+
+    name: str = Field(..., description="Human-readable name of the safeguard metric.")
+    champion_col: str = Field(..., description="Column containing Champion safeguard scores.")
+    challenger_col: str = Field(..., description="Column containing Challenger safeguard scores.")
+    higher_is_better: bool = Field(
+        default=True,
+        description=(
+            "True if higher values are better; False for error/latency/hallucination rates."
+        ),
+    )
+    margin: float | None = Field(
+        default=None,
+        ge=0.0,
+        description=(
+            "Optional non-inferiority margin override "
+            "(falls back to hyperparameters.non_inferiority_margin)."
+        ),
+    )
+
+
 class ColumnMapping(BaseModel):
     """Declares which model, annotation, and dimension columns exist in the dataset."""
 
@@ -62,6 +84,10 @@ class ColumnMapping(BaseModel):
     secondary_metric_cols: list[str] = Field(
         default_factory=list,
         description="Safeguard metric columns checked for non-inferiority.",
+    )
+    safeguards: list[SafeguardConfig] = Field(
+        default_factory=list,
+        description="Paired Champion/Challenger safeguard metrics for Scenario 15 non-inferiority.",
     )
     efficiency_cols: list[str] = Field(
         default_factory=list,
@@ -156,6 +182,8 @@ class EvaluationConfig(BaseModel):
                     *cols.rule_cols,
                     *cols.secondary_metric_cols,
                     *cols.efficiency_cols,
+                    *(sg.champion_col for sg in cols.safeguards),
+                    *(sg.challenger_col for sg in cols.safeguards),
                 ]
                 if c is not None
             ]
@@ -178,6 +206,8 @@ class EvaluationConfig(BaseModel):
             has_deterministic_rules=len(cols.rule_cols) > 0,
             has_agent_trajectory=cols.trajectory_col is not None,
             has_slices=cols.slice_col is not None,
-            has_secondary_metrics=len(cols.secondary_metric_cols) > 0,
+            has_secondary_metrics=(
+                len(cols.safeguards) > 0 or len(cols.secondary_metric_cols) > 0
+            ),
             has_efficiency_metrics=len(cols.efficiency_cols) > 0,
         )

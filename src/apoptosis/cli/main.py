@@ -11,7 +11,7 @@ import pandas as pd  # type: ignore[import-untyped]
 from apoptosis.checks.paired import run_human_annotation_test as compare_with_human_annotations
 from apoptosis.checks.paired import run_paired_comparison_test as compare_paired_scores
 from apoptosis.config import EvaluationConfig
-from apoptosis.evaluation import evaluate_from_config, summarize_plan
+from apoptosis.evaluation import EvaluationReport, evaluate_from_config, summarize_plan
 from apoptosis.models import ComparisonConfig, ComparisonResult, GateVerdict
 
 
@@ -47,6 +47,89 @@ def _format_summary(res: ComparisonResult) -> str:
         f"Cohen's dz:       {res.cohens_dz:.6f}",
     ]
     return "\n".join(lines)
+
+
+def _resolve_short_flag(short_output: bool, long_output: bool) -> bool:
+    """Validate --short/--long mutual exclusivity and return whether short mode is active."""
+    if short_output and long_output:
+        raise click.UsageError("--short and --long are mutually exclusive.")
+    return short_output
+
+
+def _format_compare_short(res: ComparisonResult) -> str:
+    """Render a one-line summary for compare --short."""
+    return (
+        f"Verdict: {res.verdict.value} "
+        f"(mean_diff={res.mean_diff:+.4f}, p={res.p_value:.4f}, dz={res.cohens_dz:.4f})"
+    )
+
+
+def _compare_short_dict(res: ComparisonResult) -> dict[str, object]:
+    """Build compact JSON payload for compare --short --json."""
+    return {
+        "verdict": res.verdict.value,
+        "metric_name": res.metric_name,
+        "n": res.n,
+        "mean_diff": res.mean_diff,
+        "p_value": res.p_value,
+        "cohens_dz": res.cohens_dz,
+        "reason": res.reason,
+    }
+
+
+def _format_evaluate_short(report: EvaluationReport) -> str:
+    """Render key-result lines for evaluate --short."""
+    lines = [
+        f"Verdict:    {report.verdict.value}",
+        f"Scenarios:  {report.plan.scenario_ids}",
+    ]
+    if report.overall is not None:
+        lines.append(
+            f"Primary:    {report.overall.verdict.value} "
+            f"(mean_diff={report.overall.mean_diff:+.4f}, "
+            f"p={report.overall.p_value:.4f}, "
+            f"dz={report.overall.cohens_dz:.4f})"
+        )
+    if report.slices is not None:
+        lines.append(
+            f"Slices:     {report.slices.verdict.value} "
+            f"(regressed={report.slices.regressed_slices})"
+        )
+    if report.safeguards is not None:
+        lines.append(
+            f"Safeguards: {report.safeguards.verdict.value} "
+            f"(failed={report.safeguards.failed_safeguards})"
+        )
+    return "\n".join(lines)
+
+
+def _evaluate_short_dict(report: EvaluationReport) -> dict[str, object]:
+    """Build compact JSON payload for evaluate --short --json."""
+    payload: dict[str, object] = {
+        "verdict": report.verdict.value,
+        "reason": report.reason,
+        "scenario_ids": report.plan.scenario_ids,
+    }
+    if report.overall is not None:
+        payload["primary"] = {
+            "verdict": report.overall.verdict.value,
+            "mean_diff": report.overall.mean_diff,
+            "p_value": report.overall.p_value,
+            "cohens_dz": report.overall.cohens_dz,
+        }
+    if report.slices is not None:
+        payload["slices"] = {
+            "verdict": report.slices.verdict.value,
+            "regressed_slices": report.slices.regressed_slices,
+        }
+    if report.safeguards is not None:
+        payload["safeguards"] = {
+            "verdict": report.safeguards.verdict.value,
+            "failed_safeguards": report.safeguards.failed_safeguards,
+        }
+    if report.unsupported_scenarios:
+        payload["unsupported_scenarios"] = report.unsupported_scenarios
+    return payload
 
 
 @click.group()
@@ -126,6 +209,20 @@ def main() -> None:
 )
 @click.option("--seed", default=None, type=int, help="Optional explicit RNG seed.")
 @click.option("--json", "as_json", is_flag=True, default=False, help="Output result as JSON.")
+@click.option(
+    "--short",
+    "short_output",
+    is_flag=True,
+    default=False,
+    help="Output only key results.",
+)
+@click.option(
+    "--long",
+    "long_output",
+    is_flag=True,
+    default=False,
+    help="Output full detailed results (default).",
+)
 def compare_cmd(
     input_path: Path,
     champion_col: str,
@@ -140,8 +237,11 @@ def compare_cmd(
     lower_is_better: bool,
     seed: int | None,
     as_json: bool,
+    short_output: bool,
+    long_output: bool,
 ) -> None:
     """Compare Champion vs. Challenger with human annotations and output Go/No-Go verdict."""
+    is_short = _resolve_short_flag(short_output, long_output)
     df = _load_dataframe(input_path)
     base_cfg = ComparisonConfig.from_file(config_path) if config_path else ComparisonConfig()
     ctx = click.get_current_context()
@@ -213,9 +313,12 @@ def compare_cmd(
         raise click.ClickException(str(exc)) from exc
 
     if as_json:
-        click.echo(result.model_dump_json(indent=2))
+        if is_short:
+            click.echo(json.dumps(_compare_short_dict(result), indent=2))
+        else:
+            click.echo(result.model_dump_json(indent=2))
     else:
-        click.echo(_format_summary(result))
+        click.echo(_format_compare_short(result) if is_short else _format_summary(result))
 
     raise SystemExit(0 if result.verdict is GateVerdict.SHIP else 1)
 
@@ -271,8 +374,28 @@ def plan_cmd(config_path: Path, no_validate_data: bool, as_json: bool) -> None:
     help="Path to EvaluationConfig YAML/JSON file (e.g., evaluation_config.yaml).",
 )
 @click.option("--json", "as_json", is_flag=True, default=False, help="Output report as JSON.")
-def evaluate_cmd(config_path: Path, as_json: bool) -> None:
+@click.option(
+    "--short",
+    "short_output",
+    is_flag=True,
+    default=False,
+    help="Output only key results.",
+)
+@click.option(
+    "--long",
+    "long_output",
+    is_flag=True,
+    default=False,
+    help="Output full detailed results (default).",
+)
+def evaluate_cmd(
+    config_path: Path,
+    as_json: bool,
+    short_output: bool,
+    long_output: bool,
+) -> None:
     """Load data from config (file/mlflow/opik), run offered checks, and output verdict."""
+    is_short = _resolve_short_flag(short_output, long_output)
     cfg = EvaluationConfig.from_file(config_path)
     try:
         report = evaluate_from_config(cfg)
@@ -280,7 +403,12 @@ def evaluate_cmd(config_path: Path, as_json: bool) -> None:
         raise click.ClickException(str(exc)) from exc
 
     if as_json:
-        click.echo(report.model_dump_json(indent=2))
+        if is_short:
+            click.echo(json.dumps(_evaluate_short_dict(report), indent=2))
+        else:
+            click.echo(report.model_dump_json(indent=2))
+    elif is_short:
+        click.echo(_format_evaluate_short(report))
     else:
         click.echo(f"Topology:     {report.plan.topology.value}")
         click.echo(f"Scenarios:    {report.plan.scenario_ids}")
@@ -290,6 +418,9 @@ def evaluate_cmd(config_path: Path, as_json: bool) -> None:
         if report.slices is not None:
             click.echo("---")
             click.echo(f"Slices:       {report.slices.reason}")
+        if report.safeguards is not None:
+            click.echo("---")
+            click.echo(f"Safeguards:   {report.safeguards.reason}")
         click.echo("---")
         click.echo(f"Final Verdict: {report.verdict.value}")
         if report.unsupported_scenarios:

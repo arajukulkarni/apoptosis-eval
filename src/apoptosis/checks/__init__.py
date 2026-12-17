@@ -1,6 +1,13 @@
 """Modular release-gate tests that compose statistical primitives from apoptosis.stats."""
 
 from apoptosis.checks.decision import decide_superiority_verdict
+from apoptosis.checks.non_inferiority import (
+    NonInferiorityReport,
+    SafeguardResult,
+    decide_non_inferiority_verdict,
+    run_non_inferiority_test,
+    run_safeguard_suite,
+)
 from apoptosis.checks.paired import (
     compare_paired_scores,
     compare_with_human_annotations,
@@ -17,15 +24,20 @@ from apoptosis.checks.slices import (
 )
 
 __all__ = [
+    "NonInferiorityReport",
+    "SafeguardResult",
     "SliceComparison",
     "SliceReport",
     "compare_paired_scores",
     "compare_with_human_annotations",
+    "decide_non_inferiority_verdict",
     "decide_superiority_verdict",
     "default_exact_match_scorer",
     "evaluate_slices",
     "run_cold_start_test",
     "run_human_annotation_test",
+    "run_non_inferiority_test",
     "run_paired_comparison_test",
+    "run_safeguard_suite",
     "run_slice_regression_test",
 ]

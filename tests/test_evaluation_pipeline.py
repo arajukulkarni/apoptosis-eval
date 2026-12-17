@@ -13,6 +13,7 @@ from apoptosis import (
     DataSourceConfig,
     EvaluationConfig,
     GateVerdict,
+    SafeguardConfig,
     ThresholdSettings,
     evaluate_from_config,
     evaluate_slices,
@@ -272,3 +273,222 @@ def test_sample_datasets_evaluate_from_config() -> None:
     assert latency_report.slices is not None
     assert latency_report.slices.regressed_slices == ["apac"]
     assert latency_report.verdict is GateVerdict.DO_NOT_SHIP
+
+
+def test_evaluate_from_config_scenario_15_pass_and_blocked(tmp_path: Path) -> None:
+    # 1. Scenario 1 + 15 pass on sample_safeguards.csv (safety safeguard passes)
+    pass_cfg = EvaluationConfig(
+        source=DataSourceConfig(uri="data/sample_safeguards.csv"),
+        columns=ColumnMapping(
+            champion_col="champion_output",
+            challenger_col="challenger_output",
+            human_annotation_cols=["human_annotation"],
+            safeguards=[
+                SafeguardConfig(
+                    name="safety",
+                    champion_col="champion_safety",
+                    challenger_col="challenger_safety",
+                    higher_is_better=True,
+                ),
+            ],
+        ),
+        thresholds=ThresholdSettings(
+            non_inferiority_margin=0.05,
+            alpha=0.05,
+            n_bootstrap=300,
+            seed=42,
+        ),
+    )
+    pass_report = evaluate_from_config(pass_cfg)
+    assert pass_report.plan.scenario_ids == [1, 15]
+    assert pass_report.unsupported_scenarios == []
+    assert pass_report.overall is not None
+    assert pass_report.overall.verdict is GateVerdict.SHIP
+    assert pass_report.safeguards is not None
+    assert pass_report.safeguards.verdict is GateVerdict.SHIP
+    assert pass_report.verdict is GateVerdict.SHIP
+
+    # 2. Scenario 1 + 15 blocked when hallucination (higher_is_better=False) regresses
+    blocked_yaml = tmp_path / "safeguards_blocked.yaml"
+    blocked_yaml.write_text(
+        "\n".join(
+            [
+                "data:",
+                "  source:",
+                "    uri: data/sample_safeguards.csv",
+                "  columns:",
+                "    champion_col: champion_output",
+                "    challenger_col: challenger_output",
+                "    human_annotation_cols: [human_annotation]",
+                "    safeguards:",
+                "      - name: safety",
+                "        champion_col: champion_safety",
+                "        challenger_col: challenger_safety",
+                "        higher_is_better: true",
+                "      - name: hallucination",
+                "        champion_col: champion_hallucination",
+                "        challenger_col: challenger_hallucination",
+                "        higher_is_better: false",
+                "        margin: 0.05",
+                "hyperparameters:",
+                "  alpha: 0.05",
+                "  n_bootstrap: 300",
+                "  seed: 42",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    blocked_cfg = EvaluationConfig.from_file(blocked_yaml)
+    blocked_report = evaluate_from_config(blocked_cfg)
+    assert blocked_report.plan.scenario_ids == [1, 15]
+    assert blocked_report.overall is not None
+    assert blocked_report.overall.verdict is GateVerdict.SHIP
+    assert blocked_report.safeguards is not None
+    assert blocked_report.safeguards.verdict is GateVerdict.DO_NOT_SHIP
+    assert blocked_report.safeguards.failed_safeguards == ["hallucination"]
+    assert blocked_report.verdict is GateVerdict.DO_NOT_SHIP
+
+    # 3. CLI evaluate prints Safeguards line and exits 1 when blocked
+    runner = CliRunner()
+    cli_res = runner.invoke(main, ["evaluate", "--config", str(blocked_yaml)])
+    assert cli_res.exit_code == 1
+    assert "Safeguards:" in cli_res.output
+    assert "Final Verdict: DO NOT SHIP" in cli_res.output
+
+
+def test_config_validates_missing_safeguard_columns() -> None:
+    cfg = EvaluationConfig(
+        source=DataSourceConfig(uri="data/sample_safeguards.csv"),
+        columns=ColumnMapping(
+            champion_col="champion_output",
+            challenger_col="challenger_output",
+            human_annotation_cols=["human_annotation"],
+            safeguards=[
+                SafeguardConfig(
+                    name="missing_metric",
+                    champion_col="nonexistent_champ",
+                    challenger_col="nonexistent_chal",
+                )
+            ],
+        ),
+    )
+    with pytest.raises(ValueError, match="nonexistent_champ"):
+        evaluate_from_config(cfg)
+
+
+def test_cli_evaluate_short_and_long_verbosity_flags(tmp_path: Path) -> None:
+    runner = CliRunner()
+
+    # 1. --short text on evaluation_config.yaml (Scenario 1)
+    short_res = runner.invoke(main, ["evaluate", "--config", "evaluation_config.yaml", "--short"])
+    assert short_res.exit_code == 0
+    assert "Verdict:    SHIP" in short_res.output
+    assert "Scenarios:  [1]" in short_res.output
+    assert "Primary:    SHIP (mean_diff=" in short_res.output
+    assert "Topology:" not in short_res.output
+    assert "Standard error:" not in short_res.output
+
+    # 2. --short --json on evaluation_config.yaml
+    short_json_res = runner.invoke(
+        main, ["evaluate", "--config", "evaluation_config.yaml", "--short", "--json"]
+    )
+    assert short_json_res.exit_code == 0
+    short_payload = json.loads(short_json_res.output)
+    assert set(short_payload.keys()) == {"verdict", "reason", "scenario_ids", "primary"}
+    assert short_payload["verdict"] == "SHIP"
+    assert short_payload["scenario_ids"] == [1]
+    assert set(short_payload["primary"].keys()) == {"verdict", "mean_diff", "p_value", "cohens_dz"}
+
+    # 3. --long text and --long --json match full detailed output
+    long_res = runner.invoke(main, ["evaluate", "--config", "evaluation_config.yaml", "--long"])
+    assert long_res.exit_code == 0
+    assert "Topology:" in long_res.output
+    assert "Final Verdict: SHIP" in long_res.output
+
+    long_json_res = runner.invoke(
+        main, ["evaluate", "--config", "evaluation_config.yaml", "--long", "--json"]
+    )
+    assert long_json_res.exit_code == 0
+    long_payload = json.loads(long_json_res.output)
+    assert "plan" in long_payload
+    assert "overall" in long_payload
+    assert "standard_error" in long_payload["overall"]
+
+    # 4. --short and --long together raise UsageError
+    conflict_res = runner.invoke(
+        main, ["evaluate", "--config", "evaluation_config.yaml", "--short", "--long"]
+    )
+    assert conflict_res.exit_code != 0
+    assert "mutually exclusive" in conflict_res.output
+
+    # 5. --short text and --short --json with slices and safeguards
+    combo_yaml = tmp_path / "combo_eval.yaml"
+    combo_yaml.write_text(
+        "\n".join(
+            [
+                "data:",
+                "  source:",
+                "    uri: data/sample_safeguards.csv",
+                "  columns:",
+                "    champion_col: champion_output",
+                "    challenger_col: challenger_output",
+                "    human_annotation_cols: [human_annotation]",
+                "    safeguards:",
+                "      - name: hallucination",
+                "        champion_col: champion_hallucination",
+                "        challenger_col: challenger_hallucination",
+                "        higher_is_better: false",
+                "        margin: 0.05",
+                "hyperparameters:",
+                "  alpha: 0.05",
+                "  n_bootstrap: 300",
+                "  seed: 42",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    sg_short = runner.invoke(main, ["evaluate", "--config", str(combo_yaml), "--short"])
+    assert sg_short.exit_code == 1
+    assert "Verdict:    DO NOT SHIP" in sg_short.output
+    assert "Safeguards: DO NOT SHIP (failed=['hallucination'])" in sg_short.output
+
+    sg_short_json = runner.invoke(
+        main, ["evaluate", "--config", str(combo_yaml), "--short", "--json"]
+    )
+    assert sg_short_json.exit_code == 1
+    sg_payload = json.loads(sg_short_json.output)
+    assert sg_payload["safeguards"] == {
+        "verdict": "DO NOT SHIP",
+        "failed_safeguards": ["hallucination"],
+    }
+
+    slice_yaml = tmp_path / "slice_eval.yaml"
+    slice_yaml.write_text(
+        "\n".join(
+            [
+                "source:",
+                "  uri: data/sample_scores.csv",
+                "columns:",
+                "  champion_col: champion_output",
+                "  challenger_col: challenger_output",
+                "  slice_col: sku_id",
+                "  human_annotation_cols: [champion_output]",
+                "thresholds:",
+                "  alpha: 0.05",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    sl_short = runner.invoke(main, ["evaluate", "--config", str(slice_yaml), "--short"])
+    assert sl_short.exit_code == 1
+    assert "Slices:     DO NOT SHIP (regressed=['Baguette'])" in sl_short.output
+
+    sl_short_json = runner.invoke(
+        main, ["evaluate", "--config", str(slice_yaml), "--short", "--json"]
+    )
+    assert sl_short_json.exit_code == 1
+    sl_payload = json.loads(sl_short_json.output)
+    assert sl_payload["slices"] == {
+        "verdict": "DO NOT SHIP",
+        "regressed_slices": ["Baguette"],
+    }

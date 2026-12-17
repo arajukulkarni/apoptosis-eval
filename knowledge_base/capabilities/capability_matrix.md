@@ -26,7 +26,7 @@ Instead of implementing 20 separate, duplicated pipelines, `apoptosis` composes 
 | 12 | Actual Outcome Subject to Stockout vs. Forecast | `2-model-paired` | `ground-truth-censored` | Right-censored evaluation / Tobit or survival uncensoring before paired test | Planned |
 | 13 | Actual Labels vs. Classification / Ranking | `2-model-paired` | `ground-truth-classification` | Threshold FP/FN dollar cost + calibration checks (ECE/Brier) + paired test | Planned |
 | 14 | Deterministic Rules / Assertions + 1 or 2 Models | `1-model` / `2-model-paired` | `deterministic-rules` | Programmatic checks (JSON schema, SQL exec, regex, citations) + pass-rate gate | Partial (`exact-match` done) |
-| 15 | Multi-Dimensional / Non-Inferiority Eval | Any | Any | Primary improvement test + secondary safeguard non-inferiority ($-\Delta$) | Planned |
+| 15 | Multi-Dimensional / Non-Inferiority Eval | Any | Any | Primary improvement test + secondary safeguard non-inferiority ($-\Delta$) | **Implemented** (`apoptosis evaluate`) |
 | 16 | Multi-Slice / Subgroup Evaluation | Any | Any | Per-slice tests + Holm-Bonferroni FWER correction (catches cannibalization) | Planned |
 | 17 | Quality vs. Efficiency (Pareto Eval) | `2-model-paired` | Any + SLA | Non-inferior quality within $-\Delta$ + p95 latency / token / cost reduction | Planned |
 | 18 | Agentic / Multi-Step Trajectory Eval | `1-model` / `2-model-paired` | `agent-trajectory` | Final outcome + intermediate step accuracy, tool-call efficiency, error recovery | Planned |
