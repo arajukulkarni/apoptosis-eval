@@ -14,6 +14,15 @@ This guide documents all scenarios currently executable end-to-end via `apoptosi
   - Null-shifted bootstrap $p$-value under $H_0: \mu_d = 0$
   - Paired Cohen's $d_z = \bar{d} / s_d$
 
+### `SHIP` / `DO NOT SHIP` Criteria
+
+- **`SHIP`:** All of the following must hold (`decide_superiority_verdict`):
+  - `p_value < alpha` (`significant == True`)
+  - `mean_diff > 0.0` (where `higher_is_better: false` flips differences to `champion - challenger`)
+  - `mean_diff >= min_mean_diff`
+  - `cohens_dz >= min_effect_size`
+- **`DO NOT SHIP`:** Any of the above fails (`p_value >= alpha`, tie `mean_diff == 0.0`, regression `mean_diff < 0.0`, `mean_diff < min_mean_diff`, or `cohens_dz < min_effect_size`).
+
 ### YAML Config (`evaluation_config.yaml`)
 
 ```yaml
@@ -60,7 +69,12 @@ Primary:    SHIP (mean_diff=+0.2000, p=0.0150, dz=0.6500)
 - **Topology:** `1-model`
 - **Objective:** Target quality floor ($\mu > T$)
 - **Math:**
-  Compares the single model's per-item scores $x_i$ against the constant quality floor $T$ (`hyperparameters.target_floor`) by testing $d_i = x_i - T$ with the same paired bootstrap superiority gate.
+  Compares the single model's per-item scores $x_i$ against the constant quality floor $T$ (`hyperparameters.target_floor`) by testing $d_i = x_i - T$ (or $T - x_i$ when `higher_is_better: false`) with the same paired bootstrap superiority gate.
+
+### `SHIP` / `DO NOT SHIP` Criteria
+
+- **`SHIP`:** Same superiority conditions as Scenario 1 applied to `d_i = score_i - target_floor` (or `target_floor - score_i` if `higher_is_better: false`): `p_value < alpha`, `mean_diff > 0.0`, `mean_diff >= min_mean_diff`, and `cohens_dz >= min_effect_size`.
+- **`DO NOT SHIP`:** `target_floor` is not beaten significantly (`p_value >= alpha`), `mean_diff <= 0.0`, `mean_diff < min_mean_diff`, or `cohens_dz < min_effect_size`.
 
 ### YAML Config (`data/sample_cold_start.csv`)
 
@@ -96,6 +110,10 @@ uv run apoptosis evaluate --config /tmp/apoptosis_cold_start.yaml --short
 - **Grader:** `deterministic-rules`
 - **Current Scope:** Supports exact-match and numeric rule/pass-rate columns (`rule_cols`, e.g., `data/sample_rules.json`). Full programmatic assertion engines (JSON schema validation, SQL execution, regex/citation checkers) are planned.
 
+### `SHIP` / `DO NOT SHIP` Criteria
+
+- **`SHIP` / `DO NOT SHIP`:** Converts exact-match or numeric rule pass-rate columns into per-item scores and applies the Scenario 1 (`2-model-paired`) or Scenario 3 (`1-model`) `SHIP` / `DO NOT SHIP` superiority criteria.
+
 ### CLI Command
 
 ```bash
@@ -118,6 +136,11 @@ uv run apoptosis compare --input data/sample_rules.json --mode exact-match --con
   2. Compute the two-sided $(1 - \alpha)$ bootstrap confidence interval $[\text{CI}_{\text{lower}}, \text{CI}_{\text{upper}}]$ via `compute_paired_bootstrap_stats`.
   3. **Verdict rule:** `SHIP` iff $\text{CI}_{\text{lower}} > -\Delta_k$; otherwise `DO NOT SHIP`.
   4. If **any** safeguard fails non-inferiority, the overall `EvaluationReport.verdict` becomes `DO NOT SHIP` even if the primary metric passed superiority.
+
+### `SHIP` / `DO NOT SHIP` Criteria
+
+- **`SHIP`:** **All** configured safeguards satisfy `ci_lower > -margin` (using each safeguard's `margin` or fallback `hyperparameters.non_inferiority_margin`, and flipping direction to `champion - challenger` when `higher_is_better: false`), in addition to the primary metric passing.
+- **`DO NOT SHIP`:** **Any** safeguard has `ci_lower <= -margin` (even if the primary metric passed).
 
 ### YAML Config (`data/sample_safeguards.csv`)
 
@@ -192,6 +215,11 @@ uv run apoptosis evaluate --config /tmp/apoptosis_safeguards.yaml --short
   1. Run paired bootstrap tests independently on each slice $s \in \{1, \dots, m\}$ (requiring $\ge 2$ observations per slice) to obtain raw $p$-values $p_1, \dots, p_m$.
   2. Apply **Holm-Bonferroni** step-down FWER adjustment at level $\alpha$.
   3. A slice is flagged as regressed iff its adjusted $p$-value rejects $H_0$ **and** $\bar{d}_s < 0$. Any regressed slice forces `DO NOT SHIP`.
+
+### `SHIP` / `DO NOT SHIP` Criteria
+
+- **`SHIP`:** **No** slice (with $\ge 2$ paired observations) has a statistically significant regression after Holm-Bonferroni step-down adjustment at `alpha`, and the overall metric passes.
+- **`DO NOT SHIP`:** **Any** slice has both Holm-Bonferroni rejection (`raw_p <= alpha / (m - rank + 1)`) **and** `mean_diff < 0.0` (even if the overall aggregate metric passed).
 
 ### YAML Config (`data/sample_latency_slices.csv`)
 
