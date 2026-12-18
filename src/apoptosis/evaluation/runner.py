@@ -6,7 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from apoptosis.capabilities import ResolvedPlan, resolve_capabilities
+from apoptosis.capabilities import ResolvedPlan, Topology, resolve_capabilities
 from apoptosis.checks.non_inferiority import NonInferiorityReport, run_safeguard_suite
 from apoptosis.checks.paired import run_cold_start_test, run_paired_comparison_test
 from apoptosis.checks.slices import SliceReport, run_slice_regression_test
@@ -46,7 +46,9 @@ def evaluate_from_config(cfg: EvaluationConfig) -> EvaluationReport:
 
     human_col = cols.human_annotation_cols[0] if cols.human_annotation_cols else None
 
-    if 1 in plan.scenario_ids or 14 in plan.scenario_ids:
+    if plan.topology is Topology.TWO_MODEL_PAIRED and (
+        1 in plan.scenario_ids or 14 in plan.scenario_ids
+    ):
         if cols.champion_col and cols.challenger_col:
             champ_scores = score_model_column(df, cols.champion_col, human_col)
             chal_scores = score_model_column(df, cols.challenger_col, human_col)
@@ -64,14 +66,16 @@ def evaluate_from_config(cfg: EvaluationConfig) -> EvaluationReport:
                 config=cfg.thresholds,
             )
 
-    elif 3 in plan.scenario_ids:
+    elif plan.topology is Topology.SINGLE_MODEL and (
+        3 in plan.scenario_ids or 14 in plan.scenario_ids
+    ):
         model_col = cols.challenger_col or cols.champion_col
         if model_col is None:
             raise ValueError("1-model evaluation requires champion_col or challenger_col.")
         target = cfg.thresholds.target_floor
         if target is None:
             raise ValueError(
-                "1-model cold-start evaluation (Scenario 3) requires 'thresholds.target_floor'."
+                "1-model cold-start evaluation requires 'thresholds.target_floor'."
             )
         scores = score_model_column(df, model_col, human_col)
         overall = run_cold_start_test(scores, target_floor=target, config=cfg.thresholds)

@@ -32,7 +32,7 @@ Run the full unit + adversarial suite, linter, and type checker:
 >
 > **Tip (`--explain` & `.env`):** Both `apoptosis compare` and `apoptosis evaluate` also support `--explain` (works with `--short`, `--long`, and `--json`) to append a plain-English LLM explanation and print the actual model used (`Explanation (<model>):` in text, `"explanation_model"` in JSON). Copy `.env.example` to `.env` and set `LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL` (or export them in your environment).
 
-Implemented execution paths in `apoptosis.evaluation.runner` (`evaluate_from_config`) cover **Scenarios 1, 3, 14 (partial), 15, 16, and 19** (with `apoptosis compare` also supporting Scenario 1 directly).
+Implemented execution paths in `apoptosis.evaluation.runner` (`evaluate_from_config`) cover **Scenarios 1, 3, 14, 15, 16, and 19** (with `apoptosis compare` also supporting Scenario 1 directly).
 
 ### Scenario 1: Single Human + Champion + Challenger
 
@@ -132,7 +132,7 @@ uv run apoptosis evaluate --config /tmp/apoptosis_cold_start.yaml --long --json
 .venv/bin/pytest tests/test_evaluation_pipeline.py -k "test_evaluate_from_config_single_model_cold_start or test_sample_datasets_evaluate_from_config"
 ```
 
-### Scenario 14: Deterministic Rules / Assertions (Partial)
+### Scenario 14: Deterministic Rules / Assertions
 
 ```bash
 # Deterministic rule/label exact-match comparison (JSON; returns SHIP)
@@ -265,7 +265,6 @@ uv run apoptosis evaluate --config /tmp/apoptosis_latency_slices.yaml --long --j
 Every scenario in `knowledge_base/capabilities/capability_matrix.md` is resolved by `resolve_capabilities()` (`src/apoptosis/capabilities.py`) and covered by `tests/test_capabilities.py::test_resolve_all_20_scenarios`.
 
 - **`[Implemented]`**: Executable end-to-end via `apoptosis compare` / `apoptosis evaluate` and unit-tested.
-- **`[Implemented - Partial]`**: `exact-match` / numeric scoring path works in `evaluate_from_config`; full programmatic rule assertions (JSON schema, SQL exec, regex, citations) are not yet implemented.
 - **`[Plan Only / Planned]`**: Capability resolution & check planning (`apoptosis plan` / `resolve_capabilities`) are implemented and tested; runtime statistical/grader execution in `evaluate_from_config` is pending (`unsupported_scenarios`).
 
 | # | Scenario | Status | Command(s) to Test |
@@ -283,7 +282,7 @@ Every scenario in `knowledge_base/capabilities/capability_matrix.md` is resolved
 | 11 | Actual Outcome vs. Forecast (Champion + Challenger) | `[Plan Only / Planned]` | `.venv/bin/pytest tests/test_capabilities.py -k "test_resolve_all_20_scenarios"` (case: `has_ground_truth_numeric=True`) |
 | 12 | Actual Outcome Subject to Stockout vs. Forecast | `[Plan Only / Planned]` | `.venv/bin/pytest tests/test_capabilities.py -k "test_resolve_all_20_scenarios"` (case: `has_censored_outcomes=True`) |
 | 13 | Actual Labels vs. Classification / Ranking | `[Plan Only / Planned]` | `.venv/bin/pytest tests/test_capabilities.py -k "test_resolve_all_20_scenarios"` (case: `has_ground_truth_labels=True`) |
-| 14 | Deterministic Rules / Assertions + 1 or 2 Models | `[Implemented - Partial]` | `uv run apoptosis compare --input data/sample_rules.json --mode exact-match --config evaluation_config.yaml --json` <br> `uv run apoptosis compare --input data/sample_eval.csv --mode exact-match --config evaluation_config.yaml` <br> `.venv/bin/pytest tests/test_capabilities.py -k "test_resolve_all_20_scenarios"` (case: `has_deterministic_rules=True`) |
+| 14 | Deterministic Rules / Assertions + 1 or 2 Models | `[Implemented]` | `uv run apoptosis compare --input data/sample_rules.json --mode exact-match --config evaluation_config.yaml --json` <br> `uv run apoptosis compare --input data/sample_eval.csv --mode exact-match --config evaluation_config.yaml` <br> `.venv/bin/pytest tests/test_capabilities.py -k "test_resolve_all_20_scenarios"` (case: `has_deterministic_rules=True`) |
 | 15 | Multi-Dimensional / Non-Inferiority Eval | `[Implemented]` | `uv run apoptosis evaluate --config /tmp/apoptosis_safeguards.yaml --json` <br> `.venv/bin/pytest tests/test_non_inferiority.py tests/adversarial/test_adversarial_non_inferiority.py` <br> `.venv/bin/pytest tests/test_evaluation_pipeline.py -k "scenario_15 or safeguard"` |
 | 16 | Multi-Slice / Subgroup Evaluation (Holm-Bonferroni) | `[Implemented]` | `data/sample_cold_start.csv` & `data/sample_latency_slices.csv` via `apoptosis evaluate` (see above) <br> `.venv/bin/pytest tests/test_evaluation_pipeline.py -k "test_holm_bonferroni or test_evaluate_slices_catches_cannibalization or test_evaluate_from_config_with_slices or test_cold_start_with_slices_runs_scenario_16 or test_sample_datasets_evaluate_from_config"` |
 | 17 | Quality vs. Efficiency (Pareto Eval) | `[Plan Only / Planned]` | `.venv/bin/pytest tests/test_capabilities.py -k "test_resolve_all_20_scenarios"` (case: `has_efficiency_metrics=True`) |

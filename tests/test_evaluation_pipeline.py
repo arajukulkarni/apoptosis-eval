@@ -609,3 +609,26 @@ def test_evaluate_scenario_19_non_numeric_and_safeguard_override(tmp_path: Path)
     assert report.safeguards is not None
     assert report.safeguards.verdict is GateVerdict.DO_NOT_SHIP
     assert report.verdict is GateVerdict.DO_NOT_SHIP
+
+
+def test_evaluate_from_config_scenario_14_single_model_cold_start(tmp_path: Path) -> None:
+    from apoptosis.capabilities import Topology
+
+    csv_path = tmp_path / "rules_cold_start.csv"
+    rows = ["rule_pass"] + ["1"] * 19 + ["0"]
+    csv_path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+    cfg = EvaluationConfig(
+        source=DataSourceConfig(uri=str(csv_path)),
+        columns=ColumnMapping(
+            challenger_col="rule_pass",
+            rule_cols=["rule_pass"],
+        ),
+        thresholds=ThresholdSettings(target_floor=0.75, alpha=0.05, n_bootstrap=200, seed=42),
+    )
+    report = evaluate_from_config(cfg)
+    assert report.plan.topology is Topology.SINGLE_MODEL
+    assert report.plan.scenario_ids == [14]
+    assert report.overall is not None
+    assert report.verdict is GateVerdict.SHIP
+    assert report.unsupported_scenarios == []

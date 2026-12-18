@@ -14,7 +14,7 @@ Instead of implementing 20 separate, duplicated pipelines, `apoptosis` composes 
 |---:|---|---|---|---|---|
 | 1 | Single Human + Champion + Challenger | `2-model-paired` | `single-human` | Paired bootstrap CI, $p$-value, SE, Cohen's $d_z$ | **Implemented** (`apoptosis compare`) |
 | 2 | Multiple Humans + Champion + Challenger | `2-model-paired` | `multi-human` | Cohen's $\kappa$, Fleiss' $\kappa$, Krippendorff's $\alpha$, outlier rater flag, consensus + paired test | Planned |
-| 3 | Single Human + 1 Model (Cold Start) | `1-model` | `single-human` | One-sample bootstrap CI & $p$-value vs. quality floor $T$ | Planned |
+| 3 | Single Human + 1 Model (Cold Start) | `1-model` | `single-human` | One-sample bootstrap CI & $p$-value vs. quality floor $T$ | **Implemented** (`apoptosis evaluate`) |
 | 4 | Multiple Humans + 1 Model (Cold Start) | `1-model` | `multi-human` | Inter-rater reliability + consensus vs. floor $T$ (model vs. rubric diagnosis) | Planned |
 | 5 | LLM-as-a-Judge + Champion + Challenger | `2-model-paired` | `llm-judge` | Position swapping `(A,B)` / `(B,A)`, position-bias rate, paired win/tie/loss test | Planned |
 | 6 | LLM-as-a-Judge + 1 Model (Cold Start) | `1-model` | `llm-judge` | Rubric scoring + one-sample test vs. floor $T$ | Planned |
@@ -25,9 +25,9 @@ Instead of implementing 20 separate, duplicated pipelines, `apoptosis` composes 
 | 11 | Actual Outcome vs. Forecast (Champion + Challenger) | `2-model-paired` | `ground-truth-numeric` | Asymmetric business cost (e.g., Newsvendor waste vs. stockout) + paired test | Planned |
 | 12 | Actual Outcome Subject to Stockout vs. Forecast | `2-model-paired` | `ground-truth-censored` | Right-censored evaluation / Tobit or survival uncensoring before paired test | Planned |
 | 13 | Actual Labels vs. Classification / Ranking | `2-model-paired` | `ground-truth-classification` | Threshold FP/FN dollar cost + calibration checks (ECE/Brier) + paired test | Planned |
-| 14 | Deterministic Rules / Assertions + 1 or 2 Models | `1-model` / `2-model-paired` | `deterministic-rules` | Programmatic checks (JSON schema, SQL exec, regex, citations) + pass-rate gate | Partial (`exact-match` done) |
+| 14 | Deterministic Rules / Assertions + 1 or 2 Models | `1-model` / `2-model-paired` | `deterministic-rules` | Programmatic checks (JSON schema, SQL exec, regex, citations) + pass-rate gate | **Implemented** (`rule_cols` / `exact-match`) |
 | 15 | Multi-Dimensional / Non-Inferiority Eval | Any | Any | Primary improvement test + secondary safeguard non-inferiority ($-\Delta$) | **Implemented** (`apoptosis evaluate`) |
-| 16 | Multi-Slice / Subgroup Evaluation | Any | Any | Per-slice tests + Holm-Bonferroni FWER correction (catches cannibalization) | Planned |
+| 16 | Multi-Slice / Subgroup Evaluation | Any | Any | Per-slice tests + Holm-Bonferroni FWER correction (catches cannibalization) | **Implemented** (`apoptosis evaluate`) |
 | 17 | Quality vs. Efficiency (Pareto Eval) | `2-model-paired` | Any + SLA | Non-inferior quality within $-\Delta$ + p95 latency / token / cost reduction | Planned |
 | 18 | Agentic / Multi-Step Trajectory Eval | `1-model` / `2-model-paired` | `agent-trajectory` | Final outcome + intermediate step accuracy, tool-call efficiency, error recovery | Planned |
 | 19 | Unpaired / Shadow Traffic Comparison | `2-model-unpaired` | Any | Stratified / independent-sample bootstrap & permutation tests | **Implemented** (`apoptosis evaluate`) |
@@ -35,17 +35,18 @@ Instead of implementing 20 separate, duplicated pipelines, `apoptosis` composes 
 
 ---
 
-## Proposed Build Milestones on `capability_setting`
+## Proposed Build Milestones
 
-1. **Milestone 1 — Core Statistical & Topology Primitives (`apoptosis.stats`)**
-   - `1-model` cold-start target gate (Scenarios 3, 6)
-   - Multi-slice + Holm-Bonferroni FWER correction (Scenario 16)
+1. **Milestone 1 (Complete) — Core Statistical & Topology Primitives (`1, 3, 14, 15, 16, 19` — all implemented)**
+   - `2-model-paired` comparison & `1-model` cold-start target gate (Scenarios 1, 3)
+   - Deterministic rules / assertions pass-rate gate (Scenario 14)
    - Multi-dimensional non-inferiority ($-\Delta$) gate (Scenario 15)
+   - Multi-slice + Holm-Bonferroni FWER correction (Scenario 16)
    - Unpaired / stratified shadow traffic comparison (Scenario 19)
-   - Label-free distribution drift checks: PSI, KS, JS/Wasserstein (Scenario 20)
-2. **Milestone 2 — Human Panel & LLM Judge Calibration (`apoptosis.judge`)**
-   - Inter-rater reliability: Cohen's $\kappa$, Fleiss' $\kappa$, Krippendorff's $\alpha$, outlier rater detection (Scenarios 2, 4)
-   - Position-swapped pairwise LLM judge + LLM Jury ensemble + golden-human calibration ceiling (Scenarios 5, 7, 8, 9, 10)
+2. **Milestone 2 — Human Panel Reliability & LLM Judge Calibration (`apoptosis.judge`)**
+   - **Human Annotation Tasks (Prioritized — Scenarios 2, 4):** Inter-rater reliability (Cohen's $\kappa$, Fleiss' $\kappa$, Krippendorff's $\alpha$), outlier rater detection, consensus aggregation.
+   - **LLM Judge & Jury (Scenarios 5, 6, 7, 8, 9, 10):** Position-swapped pairwise LLM judge + LLM Jury ensemble + golden-human calibration.
+   - **ML Telemetry & Drift (Scenario 20):** Moved here to support ML/numeric drift monitoring (PSI, KS, Wasserstein).
 3. **Milestone 3 — Domain Cost, Censoring, Classification & Rules (`apoptosis.simulation`, `apoptosis.rules`)**
    - Asymmetric forecast cost & Newsvendor + right-censored stockout handling (Scenarios 11, 12)
    - Classification/ranking FP/FN cost & calibration checks (Scenario 13)

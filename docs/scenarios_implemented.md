@@ -109,12 +109,12 @@ uv run apoptosis evaluate --config /tmp/apoptosis_cold_start.yaml --short
 
 ---
 
-## Scenario 14: Deterministic Rules / Assertions (Partial)
+## Scenario 14: Deterministic Rules / Assertions
 
 - **Topology:** `1-model` or `2-model-paired`
 - **Minimum Columns Needed:** `rule_cols` (at least 1 column) + `challenger_col` (or `champion_col` + `challenger_col`); if model columns are non-numeric strings, `human_annotation_cols` is also required.
 - **Grader:** `deterministic-rules`
-- **Current Scope:** Supports exact-match and numeric rule/pass-rate columns (`rule_cols`, e.g., `data/sample_rules.json`). Full programmatic assertion engines (JSON schema validation, SQL execution, regex/citation checkers) are planned.
+- **Scope & Upstream Contract:** Deterministic assertions (JSON schema validation, SQL execution, regex, citation checks, etc.) are executed upstream before `apoptosis`. `apoptosis` trusts the resulting `0`/`1` pass-fail scores (`rule_cols`) or exact-match strings (`exact-match`) as-is and applies the statistical release gate (e.g., `data/sample_rules.json`).
 
 ### `SHIP` / `DO NOT SHIP` Criteria
 
