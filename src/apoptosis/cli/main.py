@@ -13,6 +13,7 @@ from apoptosis.checks.paired import run_paired_comparison_test as compare_paired
 from apoptosis.config import EvaluationConfig
 from apoptosis.evaluation import EvaluationReport, evaluate_from_config, summarize_plan
 from apoptosis.models import ComparisonConfig, ComparisonResult, GateVerdict
+from apoptosis.result_explainer import explain_result
 
 
 def _load_dataframe(path: Path) -> pd.DataFrame:
@@ -54,6 +55,19 @@ def _resolve_short_flag(short_output: bool, long_output: bool) -> bool:
     if short_output and long_output:
         raise click.UsageError("--short and --long are mutually exclusive.")
     return short_output
+
+
+def _maybe_explain(
+    report: EvaluationReport | ComparisonResult,
+    explain: bool,
+) -> str | None:
+    """Return an LLM explanation if --explain is enabled, wrapping errors as ClickException."""
+    if not explain:
+        return None
+    try:
+        return explain_result(report)
+    except (ValueError, OSError, RuntimeError) as exc:
+        raise click.ClickException(str(exc)) from exc
 
 
 def _format_compare_short(res: ComparisonResult) -> str:
@@ -223,6 +237,12 @@ def main() -> None:
     default=False,
     help="Output full detailed results (default).",
 )
+@click.option(
+    "--explain",
+    is_flag=True,
+    default=False,
+    help="Generate a plain-English LLM explanation of the result.",
+)
 def compare_cmd(
     input_path: Path,
     champion_col: str,
@@ -239,6 +259,7 @@ def compare_cmd(
     as_json: bool,
     short_output: bool,
     long_output: bool,
+    explain: bool,
 ) -> None:
     """Compare Champion vs. Challenger with human annotations and output Go/No-Go verdict."""
     is_short = _resolve_short_flag(short_output, long_output)
@@ -312,13 +333,17 @@ def compare_cmd(
     except ValueError as exc:
         raise click.ClickException(str(exc)) from exc
 
+    explanation = _maybe_explain(result, explain)
+
     if as_json:
-        if is_short:
-            click.echo(json.dumps(_compare_short_dict(result), indent=2))
-        else:
-            click.echo(result.model_dump_json(indent=2))
+        payload = _compare_short_dict(result) if is_short else result.model_dump(mode="json")
+        if explanation is not None:
+            payload["explanation"] = explanation
+        click.echo(json.dumps(payload, indent=2))
     else:
         click.echo(_format_compare_short(result) if is_short else _format_summary(result))
+        if explanation is not None:
+            click.echo(f"\nExplanation:\n{explanation}")
 
     raise SystemExit(0 if result.verdict is GateVerdict.SHIP else 1)
 
@@ -388,11 +413,18 @@ def plan_cmd(config_path: Path, no_validate_data: bool, as_json: bool) -> None:
     default=False,
     help="Output full detailed results (default).",
 )
+@click.option(
+    "--explain",
+    is_flag=True,
+    default=False,
+    help="Generate a plain-English LLM explanation of the result.",
+)
 def evaluate_cmd(
     config_path: Path,
     as_json: bool,
     short_output: bool,
     long_output: bool,
+    explain: bool,
 ) -> None:
     """Load data from config (file/mlflow/opik), run offered checks, and output verdict."""
     is_short = _resolve_short_flag(short_output, long_output)
@@ -402,13 +434,17 @@ def evaluate_cmd(
     except (ValueError, FileNotFoundError, ImportError) as exc:
         raise click.ClickException(str(exc)) from exc
 
+    explanation = _maybe_explain(report, explain)
+
     if as_json:
-        if is_short:
-            click.echo(json.dumps(_evaluate_short_dict(report), indent=2))
-        else:
-            click.echo(report.model_dump_json(indent=2))
+        payload = _evaluate_short_dict(report) if is_short else report.model_dump(mode="json")
+        if explanation is not None:
+            payload["explanation"] = explanation
+        click.echo(json.dumps(payload, indent=2))
     elif is_short:
         click.echo(_format_evaluate_short(report))
+        if explanation is not None:
+            click.echo(f"\nExplanation:\n{explanation}")
     else:
         click.echo(f"Topology:     {report.plan.topology.value}")
         click.echo(f"Scenarios:    {report.plan.scenario_ids}")
@@ -425,5 +461,7 @@ def evaluate_cmd(
         click.echo(f"Final Verdict: {report.verdict.value}")
         if report.unsupported_scenarios:
             click.echo(f"Pending impl:  scenarios {report.unsupported_scenarios}")
+        if explanation is not None:
+            click.echo(f"\nExplanation:\n{explanation}")
 
     raise SystemExit(0 if report.verdict is GateVerdict.SHIP else 1)

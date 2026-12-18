@@ -19,3 +19,9 @@ src/*.egg-info/
 .ruff_cache/
 .coverage
 htmlcov/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+

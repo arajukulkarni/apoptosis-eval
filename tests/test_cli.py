@@ -183,3 +183,85 @@ def test_cli_compare_short_and_long_verbosity_flags(tmp_path: Path) -> None:
     conflict_res = runner.invoke(main, ["compare", "-i", str(csv_path), "--short", "--long"])
     assert conflict_res.exit_code != 0
     assert "mutually exclusive" in conflict_res.output
+
+
+def test_cli_compare_explain_text_and_json(tmp_path: Path, monkeypatch) -> None:
+    import sys
+
+    cli_main_module = sys.modules["apoptosis.cli.main"]
+    csv_path = tmp_path / "eval.csv"
+    rows = ["champion_output,challenger_output,human_annotation"]
+    rows.extend(["no,yes,yes"] * 10)
+    rows.extend(["yes,yes,yes", "no,no,no"])
+    csv_path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+    monkeypatch.setattr(
+        cli_main_module,
+        "explain_result",
+        lambda _res: "Challenger improved exact_match significantly.",
+    )
+
+    runner = CliRunner()
+    text_res = runner.invoke(main, ["compare", "-i", str(csv_path), "--explain"])
+    assert text_res.exit_code == 0
+    assert "Verdict:          SHIP" in text_res.output
+    assert "Explanation:\nChallenger improved exact_match significantly." in text_res.output
+
+    json_res = runner.invoke(main, ["compare", "-i", str(csv_path), "--json", "--explain"])
+    assert json_res.exit_code == 0
+    payload = json.loads(json_res.output)
+    assert payload["verdict"] == "SHIP"
+    assert payload["explanation"] == "Challenger improved exact_match significantly."
+
+
+def test_cli_evaluate_explain_text_json_and_error(tmp_path: Path, monkeypatch) -> None:
+    import sys
+
+    cli_main_module = sys.modules["apoptosis.cli.main"]
+    csv_path = tmp_path / "scores.csv"
+    rows = ["champion_output,challenger_output"]
+    for i in range(10):
+        rows.append(f"{60 + (i % 2)},{50 + (i % 2)}")
+    csv_path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+    cfg_path = tmp_path / "eval.yaml"
+    cfg_path.write_text(
+        "\n".join(
+            [
+                "source:",
+                "  backend: file",
+                f"  uri: {csv_path}",
+                "columns:",
+                "  champion_col: champion_output",
+                "  challenger_col: challenger_output",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(
+        cli_main_module,
+        "explain_result",
+        lambda _rep: "Do not ship because challenger regressed.",
+    )
+
+    runner = CliRunner()
+    text_res = runner.invoke(main, ["evaluate", "-c", str(cfg_path), "--explain"])
+    assert text_res.exit_code == 1
+    assert "Final Verdict: DO NOT SHIP" in text_res.output
+    assert "Explanation:\nDo not ship because challenger regressed." in text_res.output
+
+    json_res = runner.invoke(main, ["evaluate", "-c", str(cfg_path), "--json", "--explain"])
+    assert json_res.exit_code == 1
+    payload = json.loads(json_res.output)
+    assert payload["verdict"] == "DO NOT SHIP"
+    assert payload["explanation"] == "Do not ship because challenger regressed."
+
+    def _fail(_rep: object) -> str:
+        raise ValueError("Missing required LLM configuration: LLM_API_KEY.")
+
+    monkeypatch.setattr(cli_main_module, "explain_result", _fail)
+    err_res = runner.invoke(main, ["evaluate", "-c", str(cfg_path), "--explain"])
+    assert err_res.exit_code != 0
+    assert "Missing required LLM configuration" in err_res.output
