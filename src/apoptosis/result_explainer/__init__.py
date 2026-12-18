@@ -2,11 +2,13 @@
 
 from apoptosis.result_explainer.client import (
     ChatCompletionResult,
+    LLMClient,
     LLMConfig,
     chat_completion,
     chat_completion_with_metadata,
 )
 from apoptosis.result_explainer.explainer import (
+    ResultExplainer,
     build_explanation_prompt,
     explain_result,
     explain_result_with_model,
@@ -14,7 +16,9 @@ from apoptosis.result_explainer.explainer import (
 
 __all__ = [
     "ChatCompletionResult",
+    "LLMClient",
     "LLMConfig",
+    "ResultExplainer",
     "build_explanation_prompt",
     "chat_completion",
     "chat_completion_with_metadata",

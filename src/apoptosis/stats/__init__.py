@@ -7,6 +7,7 @@ from apoptosis.stats.agreement import (
     compute_inter_rater_agreement,
 )
 from apoptosis.stats.bootstrap import (
+    PairedBootstrapAnalyzer,
     PairedStatsSummary,
     bootstrap_confidence_interval,
     compute_paired_bootstrap_stats,
@@ -28,6 +29,7 @@ from apoptosis.stats.unpaired import (
 __all__ = [
     "AgreementSummary",
     "InterRaterAnalyzer",
+    "PairedBootstrapAnalyzer",
     "PairedStatsSummary",
     "PairwiseKappa",
     "UnpairedBootstrapAnalyzer",

@@ -118,194 +118,225 @@ class ResolvedPlan(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
-def resolve_capabilities(profile: CapabilityProfile) -> ResolvedPlan:
-    """Resolve topology, graders, scenario IDs (1-20), and checks from available data."""
-    if not profile.has_champion and not profile.has_challenger:
-        raise ValueError(
-            "At least one model (has_champion or has_challenger) must be available for release "
-            "gating; use run_human_panel_check() directly to audit human raters without models."
-        )
+class CapabilityResolver:
+    """Resolves topology, graders, scenario IDs (1-20), and checks from a profile."""
 
-    graders = _detect_graders(profile)
-    topology = _detect_topology(profile, graders)
-    scenarios: list[int] = []
-    checks: list[str] = []
-    warnings: list[str] = []
-
-    if topology is Topology.LABEL_FREE_DRIFT:
-        scenarios.append(20)
-        checks.append("distribution_drift(psi, ks, wasserstein)")
-    elif topology is Topology.TWO_MODEL_UNPAIRED:
-        scenarios.append(19)
-        checks.append("unpaired_stratified_bootstrap")
-
-    if topology is Topology.TWO_MODEL_PAIRED:
-        _resolve_paired_scenarios(profile, graders, scenarios, checks, warnings)
-    elif topology is Topology.SINGLE_MODEL:
-        _resolve_single_model_scenarios(profile, graders, scenarios, checks, warnings)
-
-    # Cross-cutting modifiers (Scenarios 15, 16, 17)
-    if profile.has_secondary_metrics:
-        scenarios.append(15)
-        checks.append("non_inferiority_safeguard(-delta)")
-    if profile.has_slices:
-        scenarios.append(16)
-        checks.append("slice_subgroup_holm_bonferroni")
-    if profile.has_efficiency_metrics and profile.has_champion and profile.has_challenger:
-        scenarios.append(17)
-        checks.append("pareto_quality_vs_efficiency_sla")
-
-    return ResolvedPlan(
-        topology=topology,
-        graders=graders,
-        scenario_ids=sorted(set(scenarios)),
-        enabled_checks=list(dict.fromkeys(checks)),
-        warnings=warnings,
+    _PAIRED_GROUND_TRUTH_MAP: tuple[tuple[GraderType, int, str], ...] = (
+        (GraderType.GROUND_TRUTH_NUMERIC, 11, "asymmetric_forecast_cost"),
+        (GraderType.GROUND_TRUTH_CENSORED, 12, "censored_demand_uncensoring"),
+        (GraderType.GROUND_TRUTH_LABELS, 13, "classification_fp_fn_cost_and_calibration"),
+        (GraderType.DETERMINISTIC_RULES, 14, "deterministic_rule_assertions"),
+        (GraderType.AGENT_TRAJECTORY, 18, "agent_trajectory_and_tool_eval"),
     )
 
+    def __init__(self, profile: CapabilityProfile) -> None:
+        """Initialize the resolver with a user-declared CapabilityProfile."""
+        self.profile = profile
 
-def _detect_graders(profile: CapabilityProfile) -> list[GraderType]:
-    graders: list[GraderType] = []
-    if profile.human_raters == 1:
-        graders.append(GraderType.SINGLE_HUMAN)
-    elif profile.human_raters >= 2:
-        graders.append(GraderType.MULTI_HUMAN)
+    def _detect_graders(self) -> list[GraderType]:
+        """Detect available evaluation oracles from the capability profile."""
+        p = self.profile
+        graders: list[GraderType] = []
+        if p.human_raters == 1:
+            graders.append(GraderType.SINGLE_HUMAN)
+        elif p.human_raters >= 2:
+            graders.append(GraderType.MULTI_HUMAN)
 
-    if profile.llm_judges == 1:
-        graders.append(GraderType.LLM_JUDGE)
-    elif profile.llm_judges >= 2:
-        graders.append(GraderType.LLM_JURY)
+        if p.llm_judges == 1:
+            graders.append(GraderType.LLM_JUDGE)
+        elif p.llm_judges >= 2:
+            graders.append(GraderType.LLM_JURY)
 
-    if profile.has_censored_outcomes:
-        graders.append(GraderType.GROUND_TRUTH_CENSORED)
-    elif profile.has_ground_truth_numeric:
-        graders.append(GraderType.GROUND_TRUTH_NUMERIC)
+        if p.has_censored_outcomes:
+            graders.append(GraderType.GROUND_TRUTH_CENSORED)
+        elif p.has_ground_truth_numeric:
+            graders.append(GraderType.GROUND_TRUTH_NUMERIC)
 
-    if profile.has_ground_truth_labels:
-        graders.append(GraderType.GROUND_TRUTH_LABELS)
-    if profile.has_deterministic_rules:
-        graders.append(GraderType.DETERMINISTIC_RULES)
-    if profile.has_agent_trajectory:
-        graders.append(GraderType.AGENT_TRAJECTORY)
+        if p.has_ground_truth_labels:
+            graders.append(GraderType.GROUND_TRUTH_LABELS)
+        if p.has_deterministic_rules:
+            graders.append(GraderType.DETERMINISTIC_RULES)
+        if p.has_agent_trajectory:
+            graders.append(GraderType.AGENT_TRAJECTORY)
 
-    return graders or [GraderType.NONE]
+        return graders or [GraderType.NONE]
 
+    def _detect_topology(self, graders: list[GraderType]) -> Topology:
+        """Determine the model comparison topology from model and grader flags."""
+        if self.profile.has_champion and self.profile.has_challenger:
+            if graders == [GraderType.NONE]:
+                return Topology.LABEL_FREE_DRIFT
+            return (
+                Topology.TWO_MODEL_PAIRED
+                if self.profile.paired_items
+                else Topology.TWO_MODEL_UNPAIRED
+            )
+        return Topology.SINGLE_MODEL
 
-def _detect_topology(profile: CapabilityProfile, graders: list[GraderType]) -> Topology:
-    two_models = profile.has_champion and profile.has_challenger
-    if two_models:
-        if graders == [GraderType.NONE]:
-            return Topology.LABEL_FREE_DRIFT
-        return Topology.TWO_MODEL_PAIRED if profile.paired_items else Topology.TWO_MODEL_UNPAIRED
-    return Topology.SINGLE_MODEL
+    def _resolve_paired_human_and_judge(
+        self,
+        graders: list[GraderType],
+        scenarios: list[int],
+        checks: list[str],
+        warnings: list[str],
+    ) -> None:
+        """Resolve paired human-rater and LLM-judge scenarios (1, 2, 5, 7, 8, 10)."""
+        has_h1 = GraderType.SINGLE_HUMAN in graders
+        has_hm = GraderType.MULTI_HUMAN in graders
+        has_j1 = GraderType.LLM_JUDGE in graders
+        has_jm = GraderType.LLM_JURY in graders
 
-
-def _resolve_paired_scenarios(
-    profile: CapabilityProfile,
-    graders: list[GraderType],
-    scenarios: list[int],
-    checks: list[str],
-    warnings: list[str],
-) -> None:
-    has_h1 = GraderType.SINGLE_HUMAN in graders
-    has_hm = GraderType.MULTI_HUMAN in graders
-    has_j1 = GraderType.LLM_JUDGE in graders
-    has_jm = GraderType.LLM_JURY in graders
-
-    if has_h1 and not has_j1 and not has_jm:
-        scenarios.append(1)
-        checks.append("paired_bootstrap_se_ci_pvalue_dz")
-    if has_hm and not has_j1 and not has_jm:
-        scenarios.append(2)
-        checks.extend(
-            [
+        if has_h1 and not has_j1 and not has_jm:
+            scenarios.append(1)
+            checks.append("paired_bootstrap_se_ci_pvalue_dz")
+        if has_hm and not has_j1 and not has_jm:
+            scenarios.append(2)
+            checks.extend([
                 "inter_rater_agreement(cohens_kappa, fleiss_kappa, krippendorff_alpha)",
                 "paired_bootstrap_se_ci_pvalue_dz",
-            ]
-        )
-    if has_j1:
-        if has_h1:
-            scenarios.append(7)
-            checks.append("judge_vs_single_human_calibration(cohens_kappa)")
-        elif has_hm:
-            scenarios.append(8)
-            checks.append("judge_vs_human_panel_ceiling")
-        else:
-            scenarios.append(5)
-        checks.append("paired_bootstrap_se_ci_pvalue_dz")
-        if profile.has_position_swapped_judge:
-            checks.append("position_swap_bias_check")
-        else:
-            warnings.append(
-                "LLM judge without position swapping ((A,B)/(B,A)) is vulnerable to position bias."
-            )
-    if has_jm:
-        scenarios.append(10)
-        checks.extend(["llm_jury_inter_judge_agreement", "paired_bootstrap_se_ci_pvalue_dz"])
+            ])
+        if has_j1:
+            if has_h1:
+                scenarios.append(7)
+                checks.append("judge_vs_single_human_calibration(cohens_kappa)")
+            elif has_hm:
+                scenarios.append(8)
+                checks.append("judge_vs_human_panel_ceiling")
+            else:
+                scenarios.append(5)
+            checks.append("paired_bootstrap_se_ci_pvalue_dz")
+            if self.profile.has_position_swapped_judge:
+                checks.append("position_swap_bias_check")
+            else:
+                warnings.append(
+                    "LLM judge without position swapping ((A,B)/(B,A)) "
+                    "is vulnerable to position bias."
+                )
+        if has_jm:
+            scenarios.append(10)
+            checks.extend(["llm_jury_inter_judge_agreement", "paired_bootstrap_se_ci_pvalue_dz"])
 
-    if GraderType.GROUND_TRUTH_NUMERIC in graders:
-        scenarios.append(11)
-        checks.extend(["asymmetric_forecast_cost", "paired_bootstrap_se_ci_pvalue_dz"])
-    if GraderType.GROUND_TRUTH_CENSORED in graders:
-        scenarios.append(12)
-        checks.extend(["censored_demand_uncensoring", "paired_bootstrap_se_ci_pvalue_dz"])
-    if GraderType.GROUND_TRUTH_LABELS in graders:
-        scenarios.append(13)
-        checks.extend(
-            [
-                "classification_fp_fn_cost_and_calibration",
-                "paired_bootstrap_se_ci_pvalue_dz",
-            ]
-        )
-    if GraderType.DETERMINISTIC_RULES in graders:
-        scenarios.append(14)
-        checks.extend(["deterministic_rule_assertions", "paired_bootstrap_se_ci_pvalue_dz"])
-    if GraderType.AGENT_TRAJECTORY in graders:
-        scenarios.append(18)
-        checks.extend(["agent_trajectory_and_tool_eval", "paired_bootstrap_se_ci_pvalue_dz"])
+    def _resolve_paired_ground_truth_and_rules(
+        self,
+        graders: list[GraderType],
+        scenarios: list[int],
+        checks: list[str],
+    ) -> None:
+        """Resolve paired ground-truth, deterministic-rule, and trajectory scenarios."""
+        for grader, scenario_id, check_name in self._PAIRED_GROUND_TRUTH_MAP:
+            if grader in graders:
+                scenarios.append(scenario_id)
+                checks.extend([check_name, "paired_bootstrap_se_ci_pvalue_dz"])
 
+    def _resolve_paired_scenarios(
+        self,
+        graders: list[GraderType],
+        scenarios: list[int],
+        checks: list[str],
+        warnings: list[str],
+    ) -> None:
+        """Resolve all two-model paired scenarios."""
+        self._resolve_paired_human_and_judge(graders, scenarios, checks, warnings)
+        self._resolve_paired_ground_truth_and_rules(graders, scenarios, checks)
 
-def _resolve_single_model_scenarios(
-    profile: CapabilityProfile,
-    graders: list[GraderType],
-    scenarios: list[int],
-    checks: list[str],
-    warnings: list[str],
-) -> None:
-    if graders == [GraderType.NONE]:
-        warnings.append("Single model with no annotations/rules cannot be quality-gated.")
-        return
+    def _resolve_single_model_scenarios(
+        self,
+        graders: list[GraderType],
+        scenarios: list[int],
+        checks: list[str],
+        warnings: list[str],
+    ) -> None:
+        """Resolve single-model evaluation scenarios (3, 4, 6, 9, 14, 18)."""
+        if graders == [GraderType.NONE]:
+            warnings.append("Single model with no annotations/rules cannot be quality-gated.")
+            return
 
-    has_h1 = GraderType.SINGLE_HUMAN in graders
-    has_hm = GraderType.MULTI_HUMAN in graders
-    has_j1 = GraderType.LLM_JUDGE in graders
+        has_h1 = GraderType.SINGLE_HUMAN in graders
+        has_hm = GraderType.MULTI_HUMAN in graders
+        has_j1 = GraderType.LLM_JUDGE in graders
 
-    if has_h1 and not has_j1:
-        scenarios.append(3)
-        checks.append("one_sample_bootstrap_vs_target_floor")
-    if has_hm and not has_j1:
-        scenarios.append(4)
-        checks.extend(
-            [
+        if has_h1 and not has_j1:
+            scenarios.append(3)
+            checks.append("one_sample_bootstrap_vs_target_floor")
+        if has_hm and not has_j1:
+            scenarios.append(4)
+            checks.extend([
                 "inter_rater_reliability_and_rubric_diagnosis",
                 "one_sample_bootstrap_vs_target_floor",
-            ]
-        )
-    if has_j1:
-        if has_hm:
-            scenarios.append(9)
-            checks.extend(
-                [
+            ])
+        if has_j1:
+            if has_hm:
+                scenarios.append(9)
+                checks.extend([
                     "judge_vs_panel_consensus_validation",
                     "one_sample_bootstrap_vs_target_floor",
-                ]
+                ])
+            else:
+                scenarios.append(6)
+                checks.append("rubric_judge_one_sample_vs_target_floor")
+        if GraderType.DETERMINISTIC_RULES in graders:
+            scenarios.append(14)
+            checks.extend(["deterministic_rule_assertions", "one_sample_bootstrap_vs_target_floor"])
+        if GraderType.AGENT_TRAJECTORY in graders:
+            scenarios.append(18)
+            checks.extend([
+                "agent_trajectory_and_tool_eval",
+                "one_sample_bootstrap_vs_target_floor",
+            ])
+
+    def _resolve_cross_cutting_modifiers(
+        self,
+        scenarios: list[int],
+        checks: list[str],
+    ) -> None:
+        """Append cross-cutting scenarios (15, 16, 17) based on profile flags."""
+        p = self.profile
+        if p.has_secondary_metrics:
+            scenarios.append(15)
+            checks.append("non_inferiority_safeguard(-delta)")
+        if p.has_slices:
+            scenarios.append(16)
+            checks.append("slice_subgroup_holm_bonferroni")
+        if p.has_efficiency_metrics and p.has_champion and p.has_challenger:
+            scenarios.append(17)
+            checks.append("pareto_quality_vs_efficiency_sla")
+
+    def resolve(self) -> ResolvedPlan:
+        """Resolve topology, graders, scenario IDs (1-20), and checks."""
+        if not self.profile.has_champion and not self.profile.has_challenger:
+            raise ValueError(
+                "At least one model (has_champion or has_challenger) must be available for release "
+                "gating; use run_human_panel_check() directly to audit human raters without models."
             )
-        else:
-            scenarios.append(6)
-            checks.append("rubric_judge_one_sample_vs_target_floor")
-    if GraderType.DETERMINISTIC_RULES in graders:
-        scenarios.append(14)
-        checks.extend(["deterministic_rule_assertions", "one_sample_bootstrap_vs_target_floor"])
-    if GraderType.AGENT_TRAJECTORY in graders:
-        scenarios.append(18)
-        checks.extend(["agent_trajectory_and_tool_eval", "one_sample_bootstrap_vs_target_floor"])
+
+        graders = self._detect_graders()
+        topology = self._detect_topology(graders)
+        scenarios: list[int] = []
+        checks: list[str] = []
+        warnings: list[str] = []
+
+        if topology is Topology.LABEL_FREE_DRIFT:
+            scenarios.append(20)
+            checks.append("distribution_drift(psi, ks, wasserstein)")
+        elif topology is Topology.TWO_MODEL_UNPAIRED:
+            scenarios.append(19)
+            checks.append("unpaired_stratified_bootstrap")
+        elif topology is Topology.TWO_MODEL_PAIRED:
+            self._resolve_paired_scenarios(graders, scenarios, checks, warnings)
+        elif topology is Topology.SINGLE_MODEL:
+            self._resolve_single_model_scenarios(graders, scenarios, checks, warnings)
+
+        self._resolve_cross_cutting_modifiers(scenarios, checks)
+
+        return ResolvedPlan(
+            topology=topology,
+            graders=graders,
+            scenario_ids=sorted(set(scenarios)),
+            enabled_checks=list(dict.fromkeys(checks)),
+            warnings=warnings,
+        )
+
+
+def resolve_capabilities(profile: CapabilityProfile) -> ResolvedPlan:
+    """Resolve topology, graders, scenario IDs (1-20), and checks from available data."""
+    return CapabilityResolver(profile).resolve()

@@ -2,12 +2,14 @@
 
 from apoptosis.checks.decision import decide_superiority_verdict
 from apoptosis.checks.human_panel import (
+    HumanPanelChecker,
     HumanPanelReport,
     PairwiseRaterAgreement,
     decide_human_panel_verdict,
     run_human_panel_check,
 )
 from apoptosis.checks.non_inferiority import (
+    NonInferiorityChecker,
     NonInferiorityReport,
     SafeguardResult,
     decide_non_inferiority_verdict,
@@ -24,6 +26,7 @@ from apoptosis.checks.paired import (
 )
 from apoptosis.checks.slices import (
     SliceComparison,
+    SliceRegressionChecker,
     SliceReport,
     evaluate_slices,
     run_slice_regression_test,
@@ -34,11 +37,14 @@ from apoptosis.checks.unpaired import (
 )
 
 __all__ = [
+    "HumanPanelChecker",
     "HumanPanelReport",
+    "NonInferiorityChecker",
     "NonInferiorityReport",
     "PairwiseRaterAgreement",
     "SafeguardResult",
     "SliceComparison",
+    "SliceRegressionChecker",
     "SliceReport",
     "UnpairedComparisonResult",
     "compare_paired_scores",

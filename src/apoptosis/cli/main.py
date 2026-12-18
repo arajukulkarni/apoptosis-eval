@@ -32,42 +32,344 @@ def _load_dataframe(path: Path) -> pd.DataFrame:
     )
 
 
-def _format_summary(res: ComparisonResult) -> str:
-    """Render a concise human-readable report for terminal output."""
-    ci_pct = int(round(res.confidence_level * 100))
-    lines = [
-        f"Verdict:          {res.verdict.value}",
-        f"Reason:           {res.reason}",
-        f"Metric:           {res.metric_name}",
-        f"Samples (n):      {res.n}",
-        f"Champion mean:    {res.champion_mean:.6f}",
-        f"Challenger mean:  {res.challenger_mean:.6f}",
-        f"Mean difference:  {res.mean_diff:+.6f}",
-        f"Standard error:   {res.standard_error:.6f}",
-        f"{ci_pct}% CI:           [{res.ci_lower:.6f}, {res.ci_upper:.6f}]",
-        f"p-value:          {res.p_value:.6f}",
-        f"Cohen's dz:       {res.cohens_dz:.6f}",
-    ]
-    return "\n".join(lines)
+class ReportFormatter:
+    """Formats comparison and evaluation reports for terminal text or JSON output."""
+
+    @staticmethod
+    def _format_summary(res: ComparisonResult) -> str:
+        """Render a concise human-readable report for terminal output."""
+        ci_pct = int(round(res.confidence_level * 100))
+        lines = [
+            f"Verdict:          {res.verdict.value}",
+            f"Reason:           {res.reason}",
+            f"Metric:           {res.metric_name}",
+            f"Samples (n):      {res.n}",
+            f"Champion mean:    {res.champion_mean:.6f}",
+            f"Challenger mean:  {res.challenger_mean:.6f}",
+            f"Mean difference:  {res.mean_diff:+.6f}",
+            f"Standard error:   {res.standard_error:.6f}",
+            f"{ci_pct}% CI:           [{res.ci_lower:.6f}, {res.ci_upper:.6f}]",
+            f"p-value:          {res.p_value:.6f}",
+            f"Cohen's dz:       {res.cohens_dz:.6f}",
+        ]
+        return "\n".join(lines)
+
+    @staticmethod
+    def _format_unpaired_summary(res: UnpairedComparisonResult) -> str:
+        """Render a human-readable summary for an unpaired comparison."""
+        ci_pct = int(round(res.confidence_level * 100))
+        lines = [
+            f"Verdict:          {res.verdict.value}",
+            f"Reason:           {res.reason}",
+            f"Metric:           {res.metric_name}",
+            f"Samples (n):      champion={res.n_champion}, challenger={res.n_challenger}",
+            f"Champion mean:    {res.champion_mean:.6f}",
+            f"Challenger mean:  {res.challenger_mean:.6f}",
+            f"Mean difference:  {res.mean_diff:+.6f}",
+            f"Standard error:   {res.standard_error:.6f}",
+            f"{ci_pct}% CI:           [{res.ci_lower:.6f}, {res.ci_upper:.6f}]",
+            f"p-value:          {res.p_value:.6f}",
+            f"Cohen's d:        {res.cohens_d:.6f}",
+        ]
+        return "\n".join(lines)
+
+    @staticmethod
+    def _format_compare_short(res: ComparisonResult) -> str:
+        """Render a one-line summary for compare --short."""
+        return (
+            f"Verdict: {res.verdict.value} "
+            f"(mean_diff={res.mean_diff:+.4f}, p={res.p_value:.4f}, dz={res.cohens_dz:.4f})"
+        )
+
+    @staticmethod
+    def _compare_short_dict(res: ComparisonResult) -> dict[str, object]:
+        """Build compact JSON payload for compare --short --json."""
+        return {
+            "verdict": res.verdict.value,
+            "metric_name": res.metric_name,
+            "n": res.n,
+            "mean_diff": res.mean_diff,
+            "p_value": res.p_value,
+            "cohens_dz": res.cohens_dz,
+            "reason": res.reason,
+        }
+
+    @staticmethod
+    def _format_evaluate_short(report: EvaluationReport) -> str:
+        """Render key-result lines for evaluate --short."""
+        lines = [f"Verdict:    {report.verdict.value}", f"Scenarios:  {report.plan.scenario_ids}"]
+        if report.human_panel is not None:
+            hp = report.human_panel
+            outlier_str = f", outliers={hp.outlier_raters}" if hp.outlier_raters else ""
+            lines.append(
+                f"Human Panel: {hp.verdict.value} "
+                f"({hp.primary_agreement_metric}={hp.primary_agreement_score:.4f}{outlier_str})"
+            )
+        if report.overall is not None:
+            ov = report.overall
+            lines.append(
+                f"Primary:    {ov.verdict.value} "
+                f"(mean_diff={ov.mean_diff:+.4f}, p={ov.p_value:.4f}, dz={ov.cohens_dz:.4f})"
+            )
+        if report.unpaired is not None:
+            up = report.unpaired
+            lines.append(
+                f"Unpaired:   {up.verdict.value} "
+                f"(n={up.n_champion}/{up.n_challenger}, "
+                f"mean_diff={up.mean_diff:+.4f}, p={up.p_value:.4f}, d={up.cohens_d:.4f})"
+            )
+        if report.slices is not None:
+            lines.append(
+                f"Slices:     {report.slices.verdict.value} "
+                f"(regressed={report.slices.regressed_slices})"
+            )
+        if report.safeguards is not None:
+            lines.append(
+                f"Safeguards: {report.safeguards.verdict.value} "
+                f"(failed={report.safeguards.failed_safeguards})"
+            )
+        return "\n".join(lines)
+
+    @classmethod
+    def _format_evaluate_long(cls, report: EvaluationReport) -> str:
+        """Render full multi-section text report for evaluate --long."""
+        lines = [
+            f"Topology:     {report.plan.topology.value}",
+            f"Scenarios:    {report.plan.scenario_ids}",
+        ]
+        if report.human_panel is not None:
+            lines.extend(["---", f"Human Panel:  {report.human_panel.reason}"])
+        if report.overall is not None:
+            lines.extend(["---", cls._format_summary(report.overall)])
+        if report.unpaired is not None:
+            lines.extend(["---", cls._format_unpaired_summary(report.unpaired)])
+        if report.slices is not None:
+            lines.extend(["---", f"Slices:       {report.slices.reason}"])
+        if report.safeguards is not None:
+            lines.extend(["---", f"Safeguards:   {report.safeguards.reason}"])
+        lines.extend(["---", f"Final Verdict: {report.verdict.value}"])
+        if report.unsupported_scenarios:
+            lines.append(f"Pending impl:  scenarios {report.unsupported_scenarios}")
+        return "\n".join(lines)
+
+    @staticmethod
+    def _evaluate_short_dict(report: EvaluationReport) -> dict[str, object]:
+        """Build compact JSON payload for evaluate --short --json."""
+        payload: dict[str, object] = {
+            "verdict": report.verdict.value,
+            "reason": report.reason,
+            "scenario_ids": report.plan.scenario_ids,
+        }
+        if report.human_panel is not None:
+            hp = report.human_panel
+            panel: dict[str, object] = {
+                "verdict": hp.verdict.value,
+                "primary_agreement_metric": hp.primary_agreement_metric,
+                "primary_agreement_score": hp.primary_agreement_score,
+            }
+            if hp.outlier_raters:
+                panel["outlier_raters"] = hp.outlier_raters
+            payload["human_panel"] = panel
+        if report.overall is not None:
+            ov = report.overall
+            payload["primary"] = {
+                "verdict": ov.verdict.value,
+                "mean_diff": ov.mean_diff,
+                "p_value": ov.p_value,
+                "cohens_dz": ov.cohens_dz,
+            }
+        if report.unpaired is not None:
+            up = report.unpaired
+            payload["unpaired"] = {
+                "verdict": up.verdict.value,
+                "n_champion": up.n_champion,
+                "n_challenger": up.n_challenger,
+                "mean_diff": up.mean_diff,
+                "p_value": up.p_value,
+                "cohens_d": up.cohens_d,
+            }
+        if report.slices is not None:
+            payload["slices"] = {
+                "verdict": report.slices.verdict.value,
+                "regressed_slices": report.slices.regressed_slices,
+            }
+        if report.safeguards is not None:
+            payload["safeguards"] = {
+                "verdict": report.safeguards.verdict.value,
+                "failed_safeguards": report.safeguards.failed_safeguards,
+            }
+        if report.unsupported_scenarios:
+            payload["unsupported_scenarios"] = report.unsupported_scenarios
+        return payload
+
+    @classmethod
+    def emit(
+        cls,
+        report: EvaluationReport | ComparisonResult,
+        *,
+        as_json: bool,
+        is_short: bool,
+        explanation: tuple[str, str] | None,
+    ) -> None:
+        """Emit formatted JSON or text output (plus optional explanation) to stdout."""
+        if as_json:
+            if isinstance(report, ComparisonResult):
+                payload = (
+                    cls._compare_short_dict(report)
+                    if is_short
+                    else report.model_dump(mode="json")
+                )
+            else:
+                payload = (
+                    cls._evaluate_short_dict(report)
+                    if is_short
+                    else report.model_dump(mode="json")
+                )
+            if explanation is not None:
+                payload["explanation"] = explanation[0]
+                payload["explanation_model"] = explanation[1]
+            click.echo(json.dumps(payload, indent=2))
+            return
+
+        if isinstance(report, ComparisonResult):
+            text = (
+                cls._format_compare_short(report) if is_short else cls._format_summary(report)
+            )
+        else:
+            text = (
+                cls._format_evaluate_short(report)
+                if is_short
+                else cls._format_evaluate_long(report)
+            )
+        click.echo(text)
+        if explanation is not None:
+            click.echo(f"\nExplanation ({explanation[1]}):\n{explanation[0]}")
 
 
-def _format_unpaired_summary(res: UnpairedComparisonResult) -> str:
-    """Render a human-readable summary for an unpaired comparison."""
-    ci_pct = int(round(res.confidence_level * 100))
-    lines = [
-        f"Verdict:          {res.verdict.value}",
-        f"Reason:           {res.reason}",
-        f"Metric:           {res.metric_name}",
-        f"Samples (n):      champion={res.n_champion}, challenger={res.n_challenger}",
-        f"Champion mean:    {res.champion_mean:.6f}",
-        f"Challenger mean:  {res.challenger_mean:.6f}",
-        f"Mean difference:  {res.mean_diff:+.6f}",
-        f"Standard error:   {res.standard_error:.6f}",
-        f"{ci_pct}% CI:           [{res.ci_lower:.6f}, {res.ci_upper:.6f}]",
-        f"p-value:          {res.p_value:.6f}",
-        f"Cohen's d:        {res.cohens_d:.6f}",
-    ]
-    return "\n".join(lines)
+class CompareCommandRunner:
+    """Handles config resolution, mode detection, and scoring for the compare CLI command."""
+
+    def __init__(
+        self,
+        *,
+        input_path: Path,
+        champion_col: str,
+        challenger_col: str,
+        annotation_col: str,
+        mode: str,
+        config_path: Path | None,
+        alpha: float,
+        n_bootstrap: int,
+        min_effect_size: float,
+        min_mean_diff: float,
+        lower_is_better: bool,
+        seed: int | None,
+    ) -> None:
+        """Store CLI parameters for executing a paired comparison."""
+        self.input_path = input_path
+        self.champion_col = champion_col
+        self.challenger_col = challenger_col
+        self.annotation_col = annotation_col
+        self.mode = mode
+        self.config_path = config_path
+        self.alpha = alpha
+        self.n_bootstrap = n_bootstrap
+        self.min_effect_size = min_effect_size
+        self.min_mean_diff = min_mean_diff
+        self.lower_is_better = lower_is_better
+        self.seed = seed
+
+    def _build_config(self, ctx: click.Context) -> ComparisonConfig:
+        """Merge optional config file defaults with explicit CLI flags."""
+        base = (
+            ComparisonConfig.from_file(self.config_path)
+            if self.config_path
+            else ComparisonConfig()
+        )
+
+        def is_cli(param: str) -> bool:
+            """Return True if param was explicitly passed on the command line."""
+            return ctx.get_parameter_source(param) is click.core.ParameterSource.COMMANDLINE
+
+        return ComparisonConfig(
+            metric_name=base.metric_name,
+            alpha=self.alpha if is_cli("alpha") else base.alpha,
+            n_bootstrap=self.n_bootstrap if is_cli("n_bootstrap") else base.n_bootstrap,
+            min_effect_size=(
+                self.min_effect_size if is_cli("min_effect_size") else base.min_effect_size
+            ),
+            min_mean_diff=self.min_mean_diff if is_cli("min_mean_diff") else base.min_mean_diff,
+            higher_is_better=(
+                (not self.lower_is_better) if is_cli("lower_is_better") else base.higher_is_better
+            ),
+            seed=self.seed if is_cli("seed") else base.seed,
+        )
+
+    def _resolve_mode(self, df: pd.DataFrame) -> str:
+        """Resolve 'auto' mode into 'scores', 'exact-match', or 'pairwise'."""
+        selected = self.mode.lower()
+        if selected != "auto":
+            return selected
+
+        has_outputs = self.champion_col in df.columns and self.challenger_col in df.columns
+        has_annotation = self.annotation_col in df.columns
+
+        if has_outputs and not has_annotation:
+            return "scores"
+        if has_outputs and has_annotation:
+            both_numeric = pd.api.types.is_numeric_dtype(
+                df[self.champion_col]
+            ) and pd.api.types.is_numeric_dtype(df[self.challenger_col])
+            return "scores" if both_numeric else "exact-match"
+        if has_annotation:
+            return "pairwise"
+        raise click.ClickException(
+            f"Input must contain '{self.champion_col}' & '{self.challenger_col}' "
+            f"or '{self.annotation_col}'."
+        )
+
+    def _score_and_compare(
+        self,
+        df: pd.DataFrame,
+        cfg: ComparisonConfig,
+        selected_mode: str,
+    ) -> ComparisonResult:
+        """Run the paired comparison test according to the resolved scoring mode."""
+        try:
+            if selected_mode == "scores":
+                if self.champion_col not in df.columns or self.challenger_col not in df.columns:
+                    raise click.ClickException(
+                        f"Missing '{self.champion_col}' or '{self.challenger_col}' for scores mode."
+                    )
+                return compare_paired_scores(
+                    df[self.champion_col].to_numpy(),
+                    df[self.challenger_col].to_numpy(),
+                    config=cfg,
+                )
+            if selected_mode == "exact-match":
+                return compare_with_human_annotations(
+                    df,
+                    champion_col=self.champion_col,
+                    challenger_col=self.challenger_col,
+                    annotation_col=self.annotation_col,
+                    config=cfg,
+                )
+            return compare_with_human_annotations(
+                df[[self.annotation_col]],
+                champion_col="__unused_champ__",
+                challenger_col="__unused_chal__",
+                annotation_col=self.annotation_col,
+                config=cfg,
+            )
+        except ValueError as exc:
+            raise click.ClickException(str(exc)) from exc
+
+    def run(self, ctx: click.Context) -> ComparisonResult:
+        """Load data, resolve config/mode, and execute the comparison."""
+        df = _load_dataframe(self.input_path)
+        cfg = self._build_config(ctx)
+        selected_mode = self._resolve_mode(df)
+        return self._score_and_compare(df, cfg, selected_mode)
 
 
 def _resolve_short_flag(short_output: bool, long_output: bool) -> bool:
@@ -88,119 +390,6 @@ def _maybe_explain(
         return explain_result_with_model(report)
     except (ValueError, OSError, RuntimeError) as exc:
         raise click.ClickException(str(exc)) from exc
-
-
-def _format_compare_short(res: ComparisonResult) -> str:
-    """Render a one-line summary for compare --short."""
-    return (
-        f"Verdict: {res.verdict.value} "
-        f"(mean_diff={res.mean_diff:+.4f}, p={res.p_value:.4f}, dz={res.cohens_dz:.4f})"
-    )
-
-
-def _compare_short_dict(res: ComparisonResult) -> dict[str, object]:
-    """Build compact JSON payload for compare --short --json."""
-    return {
-        "verdict": res.verdict.value,
-        "metric_name": res.metric_name,
-        "n": res.n,
-        "mean_diff": res.mean_diff,
-        "p_value": res.p_value,
-        "cohens_dz": res.cohens_dz,
-        "reason": res.reason,
-    }
-
-
-def _format_evaluate_short(report: EvaluationReport) -> str:
-    """Render key-result lines for evaluate --short."""
-    lines = [
-        f"Verdict:    {report.verdict.value}",
-        f"Scenarios:  {report.plan.scenario_ids}",
-    ]
-    if report.human_panel is not None:
-        outlier_str = (
-            f", outliers={report.human_panel.outlier_raters}"
-            if report.human_panel.outlier_raters
-            else ""
-        )
-        lines.append(
-            f"Human Panel: {report.human_panel.verdict.value} "
-            f"({report.human_panel.primary_agreement_metric}="
-            f"{report.human_panel.primary_agreement_score:.4f}{outlier_str})"
-        )
-    if report.overall is not None:
-        lines.append(
-            f"Primary:    {report.overall.verdict.value} "
-            f"(mean_diff={report.overall.mean_diff:+.4f}, "
-            f"p={report.overall.p_value:.4f}, "
-            f"dz={report.overall.cohens_dz:.4f})"
-        )
-    if report.unpaired is not None:
-        lines.append(
-            f"Unpaired:   {report.unpaired.verdict.value} "
-            f"(n={report.unpaired.n_champion}/{report.unpaired.n_challenger}, "
-            f"mean_diff={report.unpaired.mean_diff:+.4f}, "
-            f"p={report.unpaired.p_value:.4f}, "
-            f"d={report.unpaired.cohens_d:.4f})"
-        )
-    if report.slices is not None:
-        lines.append(
-            f"Slices:     {report.slices.verdict.value} "
-            f"(regressed={report.slices.regressed_slices})"
-        )
-    if report.safeguards is not None:
-        lines.append(
-            f"Safeguards: {report.safeguards.verdict.value} "
-            f"(failed={report.safeguards.failed_safeguards})"
-        )
-    return "\n".join(lines)
-
-
-def _evaluate_short_dict(report: EvaluationReport) -> dict[str, object]:
-    """Build compact JSON payload for evaluate --short --json."""
-    payload: dict[str, object] = {
-        "verdict": report.verdict.value,
-        "reason": report.reason,
-        "scenario_ids": report.plan.scenario_ids,
-    }
-    if report.human_panel is not None:
-        panel_payload: dict[str, object] = {
-            "verdict": report.human_panel.verdict.value,
-            "primary_agreement_metric": report.human_panel.primary_agreement_metric,
-            "primary_agreement_score": report.human_panel.primary_agreement_score,
-        }
-        if report.human_panel.outlier_raters:
-            panel_payload["outlier_raters"] = report.human_panel.outlier_raters
-        payload["human_panel"] = panel_payload
-    if report.overall is not None:
-        payload["primary"] = {
-            "verdict": report.overall.verdict.value,
-            "mean_diff": report.overall.mean_diff,
-            "p_value": report.overall.p_value,
-            "cohens_dz": report.overall.cohens_dz,
-        }
-    if report.unpaired is not None:
-        payload["unpaired"] = {
-            "verdict": report.unpaired.verdict.value,
-            "n_champion": report.unpaired.n_champion,
-            "n_challenger": report.unpaired.n_challenger,
-            "mean_diff": report.unpaired.mean_diff,
-            "p_value": report.unpaired.p_value,
-            "cohens_d": report.unpaired.cohens_d,
-        }
-    if report.slices is not None:
-        payload["slices"] = {
-            "verdict": report.slices.verdict.value,
-            "regressed_slices": report.slices.regressed_slices,
-        }
-    if report.safeguards is not None:
-        payload["safeguards"] = {
-            "verdict": report.safeguards.verdict.value,
-            "failed_safeguards": report.safeguards.failed_safeguards,
-        }
-    if report.unsupported_scenarios:
-        payload["unsupported_scenarios"] = report.unsupported_scenarios
-    return payload
 
 
 @click.group()
@@ -320,91 +509,24 @@ def compare_cmd(
 ) -> None:
     """Compare Champion vs. Challenger with human annotations and output Go/No-Go verdict."""
     is_short = _resolve_short_flag(short_output, long_output)
-    df = _load_dataframe(input_path)
-    base_cfg = ComparisonConfig.from_file(config_path) if config_path else ComparisonConfig()
-    ctx = click.get_current_context()
-
-    def _picked(param: str) -> bool:
-        return ctx.get_parameter_source(param) is click.core.ParameterSource.COMMANDLINE
-
-    cfg = ComparisonConfig(
-        metric_name=base_cfg.metric_name,
-        alpha=alpha if _picked("alpha") else base_cfg.alpha,
-        n_bootstrap=n_bootstrap if _picked("n_bootstrap") else base_cfg.n_bootstrap,
-        min_effect_size=(
-            min_effect_size if _picked("min_effect_size") else base_cfg.min_effect_size
-        ),
-        min_mean_diff=min_mean_diff if _picked("min_mean_diff") else base_cfg.min_mean_diff,
-        higher_is_better=(
-            (not lower_is_better) if _picked("lower_is_better") else base_cfg.higher_is_better
-        ),
-        seed=seed if _picked("seed") else base_cfg.seed,
-    )
-
-    selected_mode = mode.lower()
-    has_outputs = champion_col in df.columns and challenger_col in df.columns
-    has_annotation = annotation_col in df.columns
-
-    if selected_mode == "auto":
-        if has_outputs and not has_annotation:
-            selected_mode = "scores"
-        elif has_outputs and has_annotation:
-            both_numeric = pd.api.types.is_numeric_dtype(
-                df[champion_col]
-            ) and pd.api.types.is_numeric_dtype(df[challenger_col])
-            selected_mode = "scores" if both_numeric else "exact-match"
-        elif has_annotation:
-            selected_mode = "pairwise"
-        else:
-            raise click.ClickException(
-                f"Input must contain '{champion_col}' & '{challenger_col}' or '{annotation_col}'."
-            )
-
-    try:
-        if selected_mode == "scores":
-            if not has_outputs:
-                raise click.ClickException(
-                    f"Missing '{champion_col}' or '{challenger_col}' for scores mode."
-                )
-            result = compare_paired_scores(
-                df[champion_col].to_numpy(),
-                df[challenger_col].to_numpy(),
-                config=cfg,
-            )
-        elif selected_mode == "exact-match":
-            result = compare_with_human_annotations(
-                df,
-                champion_col=champion_col,
-                challenger_col=challenger_col,
-                annotation_col=annotation_col,
-                config=cfg,
-            )
-        else:  # pairwise
-            result = compare_with_human_annotations(
-                df[[annotation_col]],
-                champion_col="__unused_champ__",
-                challenger_col="__unused_chal__",
-                annotation_col=annotation_col,
-                config=cfg,
-            )
-    except ValueError as exc:
-        raise click.ClickException(str(exc)) from exc
-
+    result = CompareCommandRunner(
+        input_path=input_path,
+        champion_col=champion_col,
+        challenger_col=challenger_col,
+        annotation_col=annotation_col,
+        mode=mode,
+        config_path=config_path,
+        alpha=alpha,
+        n_bootstrap=n_bootstrap,
+        min_effect_size=min_effect_size,
+        min_mean_diff=min_mean_diff,
+        lower_is_better=lower_is_better,
+        seed=seed,
+    ).run(click.get_current_context())
     explanation_result = _maybe_explain(result, explain)
-
-    if as_json:
-        payload = _compare_short_dict(result) if is_short else result.model_dump(mode="json")
-        if explanation_result is not None:
-            explanation_text, explanation_model = explanation_result
-            payload["explanation"] = explanation_text
-            payload["explanation_model"] = explanation_model
-        click.echo(json.dumps(payload, indent=2))
-    else:
-        click.echo(_format_compare_short(result) if is_short else _format_summary(result))
-        if explanation_result is not None:
-            explanation_text, explanation_model = explanation_result
-            click.echo(f"\nExplanation ({explanation_model}):\n{explanation_text}")
-
+    ReportFormatter.emit(
+        result, as_json=as_json, is_short=is_short, explanation=explanation_result
+    )
     raise SystemExit(0 if result.verdict is GateVerdict.SHIP else 1)
 
 
@@ -495,43 +617,7 @@ def evaluate_cmd(
         raise click.ClickException(str(exc)) from exc
 
     explanation_result = _maybe_explain(report, explain)
-
-    if as_json:
-        payload = _evaluate_short_dict(report) if is_short else report.model_dump(mode="json")
-        if explanation_result is not None:
-            explanation_text, explanation_model = explanation_result
-            payload["explanation"] = explanation_text
-            payload["explanation_model"] = explanation_model
-        click.echo(json.dumps(payload, indent=2))
-    elif is_short:
-        click.echo(_format_evaluate_short(report))
-        if explanation_result is not None:
-            explanation_text, explanation_model = explanation_result
-            click.echo(f"\nExplanation ({explanation_model}):\n{explanation_text}")
-    else:
-        click.echo(f"Topology:     {report.plan.topology.value}")
-        click.echo(f"Scenarios:    {report.plan.scenario_ids}")
-        if report.human_panel is not None:
-            click.echo("---")
-            click.echo(f"Human Panel:  {report.human_panel.reason}")
-        if report.overall is not None:
-            click.echo("---")
-            click.echo(_format_summary(report.overall))
-        if report.unpaired is not None:
-            click.echo("---")
-            click.echo(_format_unpaired_summary(report.unpaired))
-        if report.slices is not None:
-            click.echo("---")
-            click.echo(f"Slices:       {report.slices.reason}")
-        if report.safeguards is not None:
-            click.echo("---")
-            click.echo(f"Safeguards:   {report.safeguards.reason}")
-        click.echo("---")
-        click.echo(f"Final Verdict: {report.verdict.value}")
-        if report.unsupported_scenarios:
-            click.echo(f"Pending impl:  scenarios {report.unsupported_scenarios}")
-        if explanation_result is not None:
-            explanation_text, explanation_model = explanation_result
-            click.echo(f"\nExplanation ({explanation_model}):\n{explanation_text}")
-
+    ReportFormatter.emit(
+        report, as_json=as_json, is_short=is_short, explanation=explanation_result
+    )
     raise SystemExit(0 if report.verdict is GateVerdict.SHIP else 1)

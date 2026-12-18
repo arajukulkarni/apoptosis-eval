@@ -33,42 +33,66 @@ class EvaluationReport(BaseModel):
     unsupported_scenarios: list[int]
 
 
-def evaluate_from_config(cfg: EvaluationConfig) -> EvaluationReport:
-    """Load data from cfg.source, resolve capabilities, and run configured tests.
+class EvaluationRunner:
+    """Config-driven orchestrator that loads data, resolves scenarios, and runs checks."""
 
-    Multi-human configurations require at least one model: Scenario 2 gates 2 models
-    (Champion + Challenger) with 2+ human raters, while Scenario 4 gates 1 model
-    (no Champion needed) against ``thresholds.target_floor`` with 2+ human raters.
-    For 0-model human-only audits without release gating, call
-    ``apoptosis.checks.human_panel.run_human_panel_check()`` directly.
-    """
-    df = load_dataframe(cfg.source)
-    profile = cfg.to_capability_profile(df)
-    plan = resolve_capabilities(profile)
-    cols = cfg.columns
+    _SUPPORTED_SCENARIOS = frozenset({1, 2, 3, 4, 14, 15, 16, 19})
 
-    human_panel_report: HumanPanelReport | None = None
-    overall: ComparisonResult | None = None
-    unpaired_report: UnpairedComparisonResult | None = None
-    slice_report: SliceReport | None = None
-    safeguard_report: NonInferiorityReport | None = None
-    supported_now = {1, 2, 3, 4, 14, 15, 16, 19}
-    unsupported = [sid for sid in plan.scenario_ids if sid not in supported_now]
+    def __init__(self, cfg: EvaluationConfig) -> None:
+        """Initialize the runner with an EvaluationConfig."""
+        self.cfg = cfg
 
-    if 2 in plan.scenario_ids or 4 in plan.scenario_ids:
-        human_panel_report = run_human_panel_check(
-            df[cols.human_annotation_cols],
-            min_rater_agreement=cfg.thresholds.min_rater_agreement,
-        )
-        human_ref: str | pd.Series | None = pd.Series(
-            human_panel_report.consensus, index=df.index
-        )
-    else:
+    def _load_and_plan(
+        self, *, validate_data: bool = True
+    ) -> tuple[pd.DataFrame | None, ResolvedPlan]:
+        """Load the configured dataset (if validate_data) and resolve the capability plan."""
+        df = load_dataframe(self.cfg.source) if validate_data else None
+        profile = self.cfg.to_capability_profile(df)
+        plan = resolve_capabilities(profile)
+        return df, plan
+
+    def _evaluate_human_panel(
+        self,
+        df: pd.DataFrame,
+        plan: ResolvedPlan,
+    ) -> tuple[HumanPanelReport | None, str | pd.Series | None]:
+        """Run multi-human panel check if applicable and return (report, human_ref)."""
+        cols = self.cfg.columns
+        if 2 in plan.scenario_ids or 4 in plan.scenario_ids:
+            report = run_human_panel_check(
+                df[cols.human_annotation_cols],
+                min_rater_agreement=self.cfg.thresholds.min_rater_agreement,
+            )
+            return report, pd.Series(report.consensus, index=df.index)
         human_ref = cols.human_annotation_cols[0] if cols.human_annotation_cols else None
+        return None, human_ref
 
-    if plan.topology is Topology.TWO_MODEL_PAIRED and (
-        1 in plan.scenario_ids or 2 in plan.scenario_ids or 14 in plan.scenario_ids
-    ):
+    def _evaluate_slices(
+        self,
+        df: pd.DataFrame,
+        plan: ResolvedPlan,
+        champ_scores: Any,
+        chal_scores: Any,
+    ) -> SliceReport | None:
+        """Run Holm-Bonferroni slice regression check when Scenario 16 is active."""
+        slice_col = self.cfg.columns.slice_col
+        if 16 in plan.scenario_ids and slice_col:
+            return run_slice_regression_test(
+                df[slice_col],
+                champ_scores,
+                chal_scores,
+                config=self.cfg.thresholds,
+            )
+        return None
+
+    def _evaluate_paired(
+        self,
+        df: pd.DataFrame,
+        plan: ResolvedPlan,
+        human_ref: str | pd.Series | None,
+    ) -> tuple[ComparisonResult, SliceReport | None]:
+        """Evaluate two-model paired comparison and optional slice regressions."""
+        cols = self.cfg.columns
         if cols.champion_col and cols.challenger_col:
             champ_scores = score_model_column(df, cols.champion_col, human_ref)
             chal_scores = score_model_column(df, cols.challenger_col, human_ref)
@@ -78,106 +102,171 @@ def evaluate_from_config(cfg: EvaluationConfig) -> EvaluationReport:
         else:
             raise ValueError("Cannot score paired comparison without model or human columns.")
 
-        overall = run_paired_comparison_test(champ_scores, chal_scores, config=cfg.thresholds)
-        if 16 in plan.scenario_ids and cols.slice_col:
-            slice_report = run_slice_regression_test(
-                df[cols.slice_col],
-                champ_scores,
-                chal_scores,
-                config=cfg.thresholds,
-            )
+        overall = run_paired_comparison_test(
+            champ_scores, chal_scores, config=self.cfg.thresholds
+        )
+        slices = self._evaluate_slices(df, plan, champ_scores, chal_scores)
+        return overall, slices
 
-    elif plan.topology is Topology.SINGLE_MODEL and (
-        3 in plan.scenario_ids or 4 in plan.scenario_ids or 14 in plan.scenario_ids
-    ):
+    def _evaluate_single_model(
+        self,
+        df: pd.DataFrame,
+        plan: ResolvedPlan,
+        human_ref: str | pd.Series | None,
+    ) -> tuple[ComparisonResult, SliceReport | None]:
+        """Evaluate single-model cold-start check against target_floor and optional slices."""
+        cols = self.cfg.columns
         model_col = cols.challenger_col or cols.champion_col
         if model_col is None:
             raise ValueError("1-model evaluation requires champion_col or challenger_col.")
-        target = cfg.thresholds.target_floor
+        target = self.cfg.thresholds.target_floor
         if target is None:
             raise ValueError(
                 "1-model cold-start evaluation requires 'thresholds.target_floor'."
             )
-        scores = score_model_column(df, model_col, human_ref)
-        overall = run_cold_start_test(scores, target_floor=target, config=cfg.thresholds)
-        if 16 in plan.scenario_ids and cols.slice_col:
-            slice_report = run_slice_regression_test(
-                df[cols.slice_col],
-                [float(target)] * len(scores),
-                scores,
-                config=cfg.thresholds,
-            )
 
-    elif 19 in plan.scenario_ids:
+        scores = score_model_column(df, model_col, human_ref)
+        overall = run_cold_start_test(scores, target_floor=target, config=self.cfg.thresholds)
+        slices = self._evaluate_slices(df, plan, [float(target)] * len(scores), scores)
+        return overall, slices
+
+    def _evaluate_unpaired(
+        self,
+        df: pd.DataFrame,
+        human_ref: str | pd.Series | None,
+    ) -> UnpairedComparisonResult:
+        """Evaluate unpaired two-model comparison (Scenario 19)."""
+        cols = self.cfg.columns
         if cols.champion_col is None or cols.challenger_col is None:
             raise ValueError(
                 "Unpaired comparison (Scenario 19) requires both champion_col and challenger_col."
             )
         champ_scores = score_model_column(df, cols.champion_col, human_ref, drop_na=True)
         chal_scores = score_model_column(df, cols.challenger_col, human_ref, drop_na=True)
-        unpaired_report = run_unpaired_comparison_test(
+        return run_unpaired_comparison_test(
             champ_scores,
             chal_scores,
-            config=cfg.thresholds,
+            config=self.cfg.thresholds,
         )
 
-    primary = overall or unpaired_report
-    if primary is None:
+    def _evaluate_safeguards(
+        self,
+        df: pd.DataFrame,
+        plan: ResolvedPlan,
+    ) -> NonInferiorityReport | None:
+        """Evaluate non-inferiority safeguards when Scenario 15 is active."""
+        safeguards = self.cfg.columns.safeguards
+        if 15 in plan.scenario_ids and safeguards:
+            return run_safeguard_suite(
+                df,
+                safeguards,
+                default_margin=self.cfg.thresholds.non_inferiority_margin,
+                config=self.cfg.thresholds,
+            )
+        return None
+
+    @staticmethod
+    def _combine_verdicts(
+        *,
+        human_panel: HumanPanelReport | None,
+        primary: ComparisonResult | UnpairedComparisonResult,
+        slices: SliceReport | None,
+        safeguards: NonInferiorityReport | None,
+    ) -> tuple[GateVerdict, str]:
+        """Combine gate verdicts and reasons across all executed checks."""
+        final_verdict = primary.verdict
+        reason_parts: list[str] = []
+        if human_panel is not None and human_panel.verdict is GateVerdict.DO_NOT_SHIP:
+            final_verdict = GateVerdict.DO_NOT_SHIP
+            reason_parts.append(human_panel.reason)
+        reason_parts.append(primary.reason)
+        if slices is not None and slices.verdict is GateVerdict.DO_NOT_SHIP:
+            final_verdict = GateVerdict.DO_NOT_SHIP
+            reason_parts.append(slices.reason)
+        if safeguards is not None and safeguards.verdict is GateVerdict.DO_NOT_SHIP:
+            final_verdict = GateVerdict.DO_NOT_SHIP
+            reason_parts.append(safeguards.reason)
+        return final_verdict, " ".join(reason_parts)
+
+    def summarize_plan(self, *, validate_data: bool = True) -> dict[str, Any]:
+        """Load data (if validate_data=True) and return the offered capabilities & scenarios."""
+        df, plan = self._load_and_plan(validate_data=validate_data)
+        return {
+            "source_uri": self.cfg.source.uri,
+            "rows": len(df) if df is not None else None,
+            "topology": plan.topology.value,
+            "graders": [g.value for g in plan.graders],
+            "scenario_ids": plan.scenario_ids,
+            "enabled_checks": plan.enabled_checks,
+            "warnings": plan.warnings,
+        }
+
+    def run(self) -> EvaluationReport:
+        """Load data, resolve capabilities, run all checks, and return an EvaluationReport."""
+        df, plan = self._load_and_plan(validate_data=True)
+        assert df is not None
+        unsupported = [sid for sid in plan.scenario_ids if sid not in self._SUPPORTED_SCENARIOS]
+        human_panel_report, human_ref = self._evaluate_human_panel(df, plan)
+
+        overall: ComparisonResult | None = None
+        unpaired_report: UnpairedComparisonResult | None = None
+        slice_report: SliceReport | None = None
+
+        if plan.topology is Topology.TWO_MODEL_PAIRED and (
+            1 in plan.scenario_ids or 2 in plan.scenario_ids or 14 in plan.scenario_ids
+        ):
+            overall, slice_report = self._evaluate_paired(df, plan, human_ref)
+        elif plan.topology is Topology.SINGLE_MODEL and (
+            3 in plan.scenario_ids or 4 in plan.scenario_ids or 14 in plan.scenario_ids
+        ):
+            overall, slice_report = self._evaluate_single_model(df, plan, human_ref)
+        elif 19 in plan.scenario_ids:
+            unpaired_report = self._evaluate_unpaired(df, human_ref)
+
+        primary = overall or unpaired_report
+        if primary is None:
+            return EvaluationReport(
+                plan=plan,
+                verdict=GateVerdict.DO_NOT_SHIP,
+                reason=(
+                    "No executable evaluator implemented yet for resolved scenarios: "
+                    f"{plan.scenario_ids}."
+                ),
+                unsupported_scenarios=unsupported,
+            )
+
+        safeguard_report = self._evaluate_safeguards(df, plan)
+        final_verdict, reason = self._combine_verdicts(
+            human_panel=human_panel_report,
+            primary=primary,
+            slices=slice_report,
+            safeguards=safeguard_report,
+        )
         return EvaluationReport(
             plan=plan,
-            verdict=GateVerdict.DO_NOT_SHIP,
-            reason=(
-                "No executable evaluator implemented yet for resolved scenarios: "
-                f"{plan.scenario_ids}."
-            ),
+            human_panel=human_panel_report,
+            overall=overall,
+            unpaired=unpaired_report,
+            slices=slice_report,
+            safeguards=safeguard_report,
+            verdict=final_verdict,
+            reason=reason,
             unsupported_scenarios=unsupported,
         )
 
-    if 15 in plan.scenario_ids and cols.safeguards:
-        safeguard_report = run_safeguard_suite(
-            df,
-            cols.safeguards,
-            default_margin=cfg.thresholds.non_inferiority_margin,
-            config=cfg.thresholds,
-        )
 
-    final_verdict = primary.verdict
-    reason_parts: list[str] = []
-    if human_panel_report is not None and human_panel_report.verdict is GateVerdict.DO_NOT_SHIP:
-        final_verdict = GateVerdict.DO_NOT_SHIP
-        reason_parts.append(human_panel_report.reason)
-    reason_parts.append(primary.reason)
-    if slice_report is not None and slice_report.verdict is GateVerdict.DO_NOT_SHIP:
-        final_verdict = GateVerdict.DO_NOT_SHIP
-        reason_parts.append(slice_report.reason)
-    if safeguard_report is not None and safeguard_report.verdict is GateVerdict.DO_NOT_SHIP:
-        final_verdict = GateVerdict.DO_NOT_SHIP
-        reason_parts.append(safeguard_report.reason)
+def evaluate_from_config(cfg: EvaluationConfig) -> EvaluationReport:
+    """Load data from cfg.source, resolve capabilities, and run configured tests.
 
-    return EvaluationReport(
-        plan=plan,
-        human_panel=human_panel_report,
-        overall=overall,
-        unpaired=unpaired_report,
-        slices=slice_report,
-        safeguards=safeguard_report,
-        verdict=final_verdict,
-        reason=" ".join(reason_parts),
-        unsupported_scenarios=unsupported,
-    )
+    Multi-human configurations require at least one model: Scenario 2 gates 2 models
+    (Champion + Challenger) with 2+ human raters, while Scenario 4 gates 1 model
+    (no Champion needed) against ``thresholds.target_floor`` with 2+ human raters.
+    For 0-model human-only audits without release gating, call
+    ``apoptosis.checks.human_panel.run_human_panel_check()`` directly.
+    """
+    return EvaluationRunner(cfg).run()
 
 
 def summarize_plan(cfg: EvaluationConfig, *, validate_data: bool = True) -> dict[str, Any]:
     """Load data (if validate_data=True) and return the offered capabilities & scenarios."""
-    df = load_dataframe(cfg.source) if validate_data else None
-    profile = cfg.to_capability_profile(df)
-    plan = resolve_capabilities(profile)
-    return {
-        "source_uri": cfg.source.uri,
-        "rows": len(df) if df is not None else None,
-        "topology": plan.topology.value,
-        "graders": [g.value for g in plan.graders],
-        "scenario_ids": plan.scenario_ids,
-        "enabled_checks": plan.enabled_checks,
-        "warnings": plan.warnings,
-    }
+    return EvaluationRunner(cfg).summarize_plan(validate_data=validate_data)
