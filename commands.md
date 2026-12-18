@@ -32,7 +32,7 @@ Run the full unit + adversarial suite, linter, and type checker:
 >
 > **Tip (`--explain` & `.env`):** Both `apoptosis compare` and `apoptosis evaluate` also support `--explain` (works with `--short`, `--long`, and `--json`) to append a plain-English LLM explanation and print the actual model used (`Explanation (<model>):` in text, `"explanation_model"` in JSON). Copy `.env.example` to `.env` and set `LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL` (or export them in your environment).
 
-Implemented execution paths in `apoptosis.evaluation.runner` (`evaluate_from_config`) cover **Scenarios 1, 3, 14 (partial), 15, and 16** (with `apoptosis compare` also supporting Scenario 1 directly).
+Implemented execution paths in `apoptosis.evaluation.runner` (`evaluate_from_config`) cover **Scenarios 1, 3, 14 (partial), 15, 16, and 19** (with `apoptosis compare` also supporting Scenario 1 directly).
 
 ### Scenario 1: Single Human + Champion + Challenger
 
@@ -288,7 +288,7 @@ Every scenario in `knowledge_base/capabilities/capability_matrix.md` is resolved
 | 16 | Multi-Slice / Subgroup Evaluation (Holm-Bonferroni) | `[Implemented]` | `data/sample_cold_start.csv` & `data/sample_latency_slices.csv` via `apoptosis evaluate` (see above) <br> `.venv/bin/pytest tests/test_evaluation_pipeline.py -k "test_holm_bonferroni or test_evaluate_slices_catches_cannibalization or test_evaluate_from_config_with_slices or test_cold_start_with_slices_runs_scenario_16 or test_sample_datasets_evaluate_from_config"` |
 | 17 | Quality vs. Efficiency (Pareto Eval) | `[Plan Only / Planned]` | `.venv/bin/pytest tests/test_capabilities.py -k "test_resolve_all_20_scenarios"` (case: `has_efficiency_metrics=True`) |
 | 18 | Agentic / Multi-Step Trajectory Eval | `[Plan Only / Planned]` | `.venv/bin/pytest tests/test_capabilities.py -k "test_resolve_all_20_scenarios"` (case: `has_agent_trajectory=True`) |
-| 19 | Unpaired / Shadow Traffic Comparison | `[Plan Only / Planned]` | `.venv/bin/pytest tests/test_capabilities.py -k "test_resolve_all_20_scenarios"` (case: `paired_items=False, human_raters=1`) |
+| 19 | Unpaired / Shadow Traffic Comparison | `[Implemented]` | `.venv/bin/pytest tests/test_unpaired.py` <br> `.venv/bin/pytest tests/test_evaluation_pipeline.py -k "scenario_19"` |
 | 20 | Label-Free Distribution Drift Check | `[Plan Only / Planned]` | `.venv/bin/pytest tests/test_capabilities.py -k "test_resolve_all_20_scenarios"` (case: `{}` -> `LABEL_FREE_DRIFT`) |
 
 ### Quick Run: All 20 Scenario Resolution Tests

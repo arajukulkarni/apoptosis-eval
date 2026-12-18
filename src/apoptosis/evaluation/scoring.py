@@ -11,18 +11,23 @@ def score_model_column(
     df: pd.DataFrame,
     model_col: str,
     human_col: str | None,
+    *,
+    drop_na: bool = False,
 ) -> list[float]:
     """Extract numeric scores directly or score outputs against human_col via exact match."""
-    if pd.api.types.is_numeric_dtype(df[model_col]):
-        return [float(x) for x in df[model_col].tolist()]
+    series = df[model_col].dropna() if drop_na else df[model_col]
+    if pd.api.types.is_numeric_dtype(series):
+        return [float(x) for x in series.tolist()]
     if human_col is None:
         raise ValueError(
             f"Column '{model_col}' is non-numeric and requires a human_annotation column."
         )
-    return [
-        default_exact_match_scorer(out, ann)
-        for out, ann in zip(df[model_col], df[human_col], strict=True)
-    ]
+    if drop_na:
+        mask = df[model_col].notna() & df[human_col].notna()
+        pairs = zip(df.loc[mask, model_col], df.loc[mask, human_col], strict=True)
+    else:
+        pairs = zip(df[model_col], df[human_col], strict=True)
+    return [default_exact_match_scorer(out, ann) for out, ann in pairs]
 
 
 def score_pairwise_human(series: pd.Series) -> tuple[list[float], list[float]]:

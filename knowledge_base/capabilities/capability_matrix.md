@@ -30,7 +30,7 @@ Instead of implementing 20 separate, duplicated pipelines, `apoptosis` composes 
 | 16 | Multi-Slice / Subgroup Evaluation | Any | Any | Per-slice tests + Holm-Bonferroni FWER correction (catches cannibalization) | Planned |
 | 17 | Quality vs. Efficiency (Pareto Eval) | `2-model-paired` | Any + SLA | Non-inferior quality within $-\Delta$ + p95 latency / token / cost reduction | Planned |
 | 18 | Agentic / Multi-Step Trajectory Eval | `1-model` / `2-model-paired` | `agent-trajectory` | Final outcome + intermediate step accuracy, tool-call efficiency, error recovery | Planned |
-| 19 | Unpaired / Shadow Traffic Comparison | `2-model-unpaired` | Any | Stratified / independent-sample bootstrap & permutation tests | Planned |
+| 19 | Unpaired / Shadow Traffic Comparison | `2-model-unpaired` | Any | Stratified / independent-sample bootstrap & permutation tests | **Implemented** (`apoptosis evaluate`) |
 | 20 | Label-Free Distribution Drift Check | `label-free-drift` | None | PSI, KS test, Wasserstein / JS divergence on inputs & predictions | Planned |
 
 ---

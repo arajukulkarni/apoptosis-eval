@@ -10,6 +10,7 @@ import pandas as pd  # type: ignore[import-untyped]
 
 from apoptosis.checks.paired import run_human_annotation_test as compare_with_human_annotations
 from apoptosis.checks.paired import run_paired_comparison_test as compare_paired_scores
+from apoptosis.checks.unpaired import UnpairedComparisonResult
 from apoptosis.config import EvaluationConfig
 from apoptosis.evaluation import EvaluationReport, evaluate_from_config, summarize_plan
 from apoptosis.models import ComparisonConfig, ComparisonResult, GateVerdict
@@ -46,6 +47,25 @@ def _format_summary(res: ComparisonResult) -> str:
         f"{ci_pct}% CI:           [{res.ci_lower:.6f}, {res.ci_upper:.6f}]",
         f"p-value:          {res.p_value:.6f}",
         f"Cohen's dz:       {res.cohens_dz:.6f}",
+    ]
+    return "\n".join(lines)
+
+
+def _format_unpaired_summary(res: UnpairedComparisonResult) -> str:
+    """Render a human-readable summary for an unpaired comparison."""
+    ci_pct = int(round(res.confidence_level * 100))
+    lines = [
+        f"Verdict:          {res.verdict.value}",
+        f"Reason:           {res.reason}",
+        f"Metric:           {res.metric_name}",
+        f"Samples (n):      champion={res.n_champion}, challenger={res.n_challenger}",
+        f"Champion mean:    {res.champion_mean:.6f}",
+        f"Challenger mean:  {res.challenger_mean:.6f}",
+        f"Mean difference:  {res.mean_diff:+.6f}",
+        f"Standard error:   {res.standard_error:.6f}",
+        f"{ci_pct}% CI:           [{res.ci_lower:.6f}, {res.ci_upper:.6f}]",
+        f"p-value:          {res.p_value:.6f}",
+        f"Cohen's d:        {res.cohens_d:.6f}",
     ]
     return "\n".join(lines)
 
@@ -104,6 +124,14 @@ def _format_evaluate_short(report: EvaluationReport) -> str:
             f"p={report.overall.p_value:.4f}, "
             f"dz={report.overall.cohens_dz:.4f})"
         )
+    if report.unpaired is not None:
+        lines.append(
+            f"Unpaired:   {report.unpaired.verdict.value} "
+            f"(n={report.unpaired.n_champion}/{report.unpaired.n_challenger}, "
+            f"mean_diff={report.unpaired.mean_diff:+.4f}, "
+            f"p={report.unpaired.p_value:.4f}, "
+            f"d={report.unpaired.cohens_d:.4f})"
+        )
     if report.slices is not None:
         lines.append(
             f"Slices:     {report.slices.verdict.value} "
@@ -130,6 +158,15 @@ def _evaluate_short_dict(report: EvaluationReport) -> dict[str, object]:
             "mean_diff": report.overall.mean_diff,
             "p_value": report.overall.p_value,
             "cohens_dz": report.overall.cohens_dz,
+        }
+    if report.unpaired is not None:
+        payload["unpaired"] = {
+            "verdict": report.unpaired.verdict.value,
+            "n_champion": report.unpaired.n_champion,
+            "n_challenger": report.unpaired.n_challenger,
+            "mean_diff": report.unpaired.mean_diff,
+            "p_value": report.unpaired.p_value,
+            "cohens_d": report.unpaired.cohens_d,
         }
     if report.slices is not None:
         payload["slices"] = {
@@ -457,6 +494,9 @@ def evaluate_cmd(
         if report.overall is not None:
             click.echo("---")
             click.echo(_format_summary(report.overall))
+        if report.unpaired is not None:
+            click.echo("---")
+            click.echo(_format_unpaired_summary(report.unpaired))
         if report.slices is not None:
             click.echo("---")
             click.echo(f"Slices:       {report.slices.reason}")

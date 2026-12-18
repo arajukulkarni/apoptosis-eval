@@ -492,3 +492,120 @@ def test_cli_evaluate_short_and_long_verbosity_flags(tmp_path: Path) -> None:
         "verdict": "DO NOT SHIP",
         "regressed_slices": ["Baguette"],
     }
+
+
+def test_evaluate_scenario_19_unpaired_sample_dataset(tmp_path: Path) -> None:
+    cfg_path = tmp_path / "unpaired_eval.yaml"
+    cfg_path.write_text(
+        "\n".join(
+            [
+                "data:",
+                "  source:",
+                "    uri: data/sample_unpaired.csv",
+                "  columns:",
+                "    champion_col: champion_output",
+                "    challenger_col: challenger_output",
+                "    paired_items: false",
+                "    human_annotation_cols: [champion_output]",
+                "hyperparameters:",
+                "  metric_name: shadow_score",
+                "  alpha: 0.05",
+                "  n_bootstrap: 400",
+                "  seed: 42",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    cfg = EvaluationConfig.from_file(cfg_path)
+    report = evaluate_from_config(cfg)
+
+    assert report.plan.scenario_ids == [19]
+    assert report.unsupported_scenarios == []
+    assert report.overall is None
+    assert report.unpaired is not None
+    assert report.unpaired.n_champion == 25
+    assert report.unpaired.n_challenger == 35
+    assert report.unpaired.verdict is GateVerdict.SHIP
+    assert report.verdict is GateVerdict.SHIP
+
+    runner = CliRunner()
+    res_long = runner.invoke(main, ["evaluate", "--config", str(cfg_path)])
+    assert res_long.exit_code == 0
+    assert "champion=25, challenger=35" in res_long.output
+    assert "Final Verdict: SHIP" in res_long.output
+
+    res_short = runner.invoke(main, ["evaluate", "--config", str(cfg_path), "--short"])
+    assert res_short.exit_code == 0
+    assert "Unpaired:   SHIP (n=25/35" in res_short.output
+
+    res_short_json = runner.invoke(
+        main, ["evaluate", "--config", str(cfg_path), "--short", "--json"]
+    )
+    assert res_short_json.exit_code == 0
+    short_payload = json.loads(res_short_json.output)
+    assert short_payload["verdict"] == "SHIP"
+    assert short_payload["unpaired"]["n_champion"] == 25
+    assert short_payload["unpaired"]["n_challenger"] == 35
+
+    res_long_json = runner.invoke(main, ["evaluate", "--config", str(cfg_path), "--json"])
+    assert res_long_json.exit_code == 0
+    long_payload = json.loads(res_long_json.output)
+    assert long_payload["unpaired"]["metric_name"] == "shadow_score"
+    assert long_payload["unpaired"]["n_champion"] == 25
+    assert long_payload["unpaired"]["n_challenger"] == 35
+
+
+def test_evaluate_scenario_19_non_numeric_and_safeguard_override(tmp_path: Path) -> None:
+    csv_path = tmp_path / "unpaired_text.csv"
+    rows = [
+        "champion_output,challenger_output,human_annotation,champ_err,chal_err",
+        "no,yes,yes,0.04,0.20",
+        "no,yes,yes,0.05,0.22",
+        "no,yes,yes,0.04,0.19",
+        "no,yes,yes,0.05,0.21",
+        "no,yes,yes,0.04,0.20",
+        "no,yes,yes,0.05,0.22",
+        ",yes,yes,0.04,0.21",
+        ",yes,yes,0.05,0.19",
+        ",yes,yes,0.04,0.20",
+        ",yes,yes,0.05,0.21",
+    ]
+    csv_path.write_text("\n".join(rows), encoding="utf-8")
+
+    cfg_path = tmp_path / "unpaired_sg.yaml"
+    cfg_path.write_text(
+        "\n".join(
+            [
+                "data:",
+                "  source:",
+                f"    uri: {csv_path}",
+                "  columns:",
+                "    champion_col: champion_output",
+                "    challenger_col: challenger_output",
+                "    paired_items: false",
+                "    human_annotation_cols: [champion_output]",
+                "    human_annotation_cols: [human_annotation]",
+                "    safeguards:",
+                "      - name: error_rate",
+                "        champion_col: champ_err",
+                "        challenger_col: chal_err",
+                "        higher_is_better: false",
+                "        margin: 0.05",
+                "hyperparameters:",
+                "  alpha: 0.05",
+                "  n_bootstrap: 300",
+                "  seed: 42",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    report = evaluate_from_config(EvaluationConfig.from_file(cfg_path))
+    assert 19 in report.plan.scenario_ids
+    assert 15 in report.plan.scenario_ids
+    assert report.unpaired is not None
+    assert report.unpaired.n_champion == 6
+    assert report.unpaired.n_challenger == 10
+    assert report.unpaired.verdict is GateVerdict.SHIP
+    assert report.safeguards is not None
+    assert report.safeguards.verdict is GateVerdict.DO_NOT_SHIP
+    assert report.verdict is GateVerdict.DO_NOT_SHIP

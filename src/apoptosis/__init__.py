@@ -12,6 +12,7 @@ from apoptosis.checks import (
     SafeguardResult,
     SliceComparison,
     SliceReport,
+    UnpairedComparisonResult,
     compare_paired_scores,
     compare_with_human_annotations,
     decide_non_inferiority_verdict,
@@ -23,6 +24,7 @@ from apoptosis.checks import (
     run_paired_comparison_test,
     run_safeguard_suite,
     run_slice_regression_test,
+    run_unpaired_comparison_test,
 )
 from apoptosis.config import (
     ColumnMapping,
@@ -36,11 +38,13 @@ from apoptosis.loaders import DataSourceConfig, load_dataframe
 from apoptosis.models import ComparisonConfig, ComparisonResult, GateVerdict
 from apoptosis.stats import (
     PairedStatsSummary,
+    UnpairedStatsSummary,
     bootstrap_confidence_interval,
     compute_cohens_dz,
     compute_paired_bootstrap_stats,
     compute_paired_differences,
     compute_standard_error,
+    compute_unpaired_bootstrap_stats,
     holm_bonferroni,
     null_shifted_bootstrap_p_value,
 )
@@ -65,6 +69,8 @@ __all__ = [
     "SliceReport",
     "ThresholdSettings",
     "Topology",
+    "UnpairedComparisonResult",
+    "UnpairedStatsSummary",
     "bootstrap_confidence_interval",
     "compare_paired_scores",
     "compare_with_human_annotations",
@@ -72,6 +78,7 @@ __all__ = [
     "compute_paired_bootstrap_stats",
     "compute_paired_differences",
     "compute_standard_error",
+    "compute_unpaired_bootstrap_stats",
     "decide_non_inferiority_verdict",
     "default_exact_match_scorer",
     "evaluate_from_config",
@@ -86,5 +93,6 @@ __all__ = [
     "run_paired_comparison_test",
     "run_safeguard_suite",
     "run_slice_regression_test",
+    "run_unpaired_comparison_test",
     "summarize_plan",
 ]

@@ -259,3 +259,53 @@ uv run apoptosis evaluate --config /tmp/apoptosis_latency_slices.yaml --long --j
 # Key results only (--short)
 uv run apoptosis evaluate --config /tmp/apoptosis_latency_slices.yaml --short
 ```
+
+---
+
+## Scenario 19: Unpaired / Shadow Traffic Comparison
+
+- **Topology:** `2-model-unpaired` (`paired_items: false`)
+- **Minimum Columns Needed:** `champion_col`, `challenger_col` (optional `human_annotation_cols` when outputs are non-numeric). Per-column `NaN`s are dropped independently so `n_champion != n_challenger` is supported.
+- **Objective:** Compare Champion vs. Challenger evaluated on independent / shadow-traffic samples.
+- **Math:**
+  1. Compute directional `mean_diff = mean(chal) - mean(champ)` (negated when `higher_is_better: false`).
+  2. Compute unpaired standard error $\sqrt{s_{\text{champ}}^2 / n_{\text{champ}} + s_{\text{chal}}^2 / n_{\text{chal}}}$ and pooled Cohen's $d$.
+  3. Compute independent two-sample bootstrap percentile CI at $(1 - \alpha)$ and two-sided permutation $p$-value $(1 + \text{exceed}) / (n_{\text{bootstrap}} + 1)$.
+
+### `SHIP` / `DO NOT SHIP` Criteria
+
+- **`SHIP`:** `p_value < alpha`, `mean_diff > 0`, `mean_diff >= min_mean_diff`, and `cohens_d >= min_effect_size`.
+- **`DO NOT SHIP`:** Any of the above fails (or any configured Scenario 15 safeguard fails).
+
+### YAML Config (`data/sample_unpaired.csv`)
+
+```yaml
+data:
+  source:
+    uri: data/sample_unpaired.csv
+  columns:
+    champion_col: champion_output
+    challenger_col: challenger_output
+    paired_items: false
+    human_annotation_cols: [champion_output]
+hyperparameters:
+  metric_name: shadow_score
+  alpha: 0.05
+  n_bootstrap: 400
+  seed: 42
+```
+
+### CLI Command
+
+```bash
+uv run apoptosis evaluate --config /tmp/apoptosis_unpaired.yaml --short
+uv run apoptosis evaluate --config /tmp/apoptosis_unpaired.yaml --long --json
+```
+
+---
+
+## Choosing `n_bootstrap`
+
+- **`2000` (default):** Gives a minimum resolvable $p$-value of $\approx 0.0005$ ($1 / 2000$), which is sufficient for standard $\alpha = 0.05$ release gates and fast to run.
+- **`5000–10000`:** Use when $p$ is borderline near $\alpha$ (to tighten Monte Carlo variance on the $p$-value and percentile CI bounds) or when evaluating `100+` subgroups in Scenario 16 under Holm-Bonferroni (where the strictest threshold $\alpha / m$ reaches $0.05 / 100 = 0.0005$ and needs finer resolution).
+- **`500000`:** Rarely needed—bootstrap Monte Carlo error shrinks only as $1 / \sqrt{n_{\text{bootstrap}}}$—and is memory-heavy on large paired tables because vectorized resampling materializes $O(n_{\text{bootstrap}} \times n)$ arrays in memory.

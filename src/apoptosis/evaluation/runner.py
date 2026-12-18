@@ -10,6 +10,7 @@ from apoptosis.capabilities import ResolvedPlan, resolve_capabilities
 from apoptosis.checks.non_inferiority import NonInferiorityReport, run_safeguard_suite
 from apoptosis.checks.paired import run_cold_start_test, run_paired_comparison_test
 from apoptosis.checks.slices import SliceReport, run_slice_regression_test
+from apoptosis.checks.unpaired import UnpairedComparisonResult, run_unpaired_comparison_test
 from apoptosis.config import EvaluationConfig
 from apoptosis.evaluation.scoring import score_model_column, score_pairwise_human
 from apoptosis.loaders import load_dataframe
@@ -21,6 +22,7 @@ class EvaluationReport(BaseModel):
 
     plan: ResolvedPlan
     overall: ComparisonResult | None = None
+    unpaired: UnpairedComparisonResult | None = None
     slices: SliceReport | None = None
     safeguards: NonInferiorityReport | None = None
     verdict: GateVerdict
@@ -36,9 +38,10 @@ def evaluate_from_config(cfg: EvaluationConfig) -> EvaluationReport:
     cols = cfg.columns
 
     overall: ComparisonResult | None = None
+    unpaired_report: UnpairedComparisonResult | None = None
     slice_report: SliceReport | None = None
     safeguard_report: NonInferiorityReport | None = None
-    supported_now = {1, 3, 14, 15, 16}
+    supported_now = {1, 3, 14, 15, 16, 19}
     unsupported = [sid for sid in plan.scenario_ids if sid not in supported_now]
 
     human_col = cols.human_annotation_cols[0] if cols.human_annotation_cols else None
@@ -80,7 +83,21 @@ def evaluate_from_config(cfg: EvaluationConfig) -> EvaluationReport:
                 config=cfg.thresholds,
             )
 
-    if overall is None:
+    elif 19 in plan.scenario_ids:
+        if cols.champion_col is None or cols.challenger_col is None:
+            raise ValueError(
+                "Unpaired comparison (Scenario 19) requires both champion_col and challenger_col."
+            )
+        champ_scores = score_model_column(df, cols.champion_col, human_col, drop_na=True)
+        chal_scores = score_model_column(df, cols.challenger_col, human_col, drop_na=True)
+        unpaired_report = run_unpaired_comparison_test(
+            champ_scores,
+            chal_scores,
+            config=cfg.thresholds,
+        )
+
+    primary = overall or unpaired_report
+    if primary is None:
         return EvaluationReport(
             plan=plan,
             verdict=GateVerdict.DO_NOT_SHIP,
@@ -99,8 +116,8 @@ def evaluate_from_config(cfg: EvaluationConfig) -> EvaluationReport:
             config=cfg.thresholds,
         )
 
-    final_verdict = overall.verdict
-    reason_parts: list[str] = [overall.reason]
+    final_verdict = primary.verdict
+    reason_parts: list[str] = [primary.reason]
     if slice_report is not None and slice_report.verdict is GateVerdict.DO_NOT_SHIP:
         final_verdict = GateVerdict.DO_NOT_SHIP
         reason_parts.append(slice_report.reason)
@@ -111,6 +128,7 @@ def evaluate_from_config(cfg: EvaluationConfig) -> EvaluationReport:
     return EvaluationReport(
         plan=plan,
         overall=overall,
+        unpaired=unpaired_report,
         slices=slice_report,
         safeguards=safeguard_report,
         verdict=final_verdict,

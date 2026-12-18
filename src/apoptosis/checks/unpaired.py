@@ -1,0 +1,74 @@
+"""Unpaired / shadow-traffic Champion vs. Challenger release-gate test (Scenario 19)."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+import numpy as np
+from pydantic import BaseModel
+
+from apoptosis.checks.decision import decide_superiority_verdict
+from apoptosis.models import ComparisonConfig, GateVerdict
+from apoptosis.stats.unpaired import compute_unpaired_bootstrap_stats
+
+
+class UnpairedComparisonResult(BaseModel):
+    """Output of an unpaired Champion vs. Challenger statistical comparison."""
+
+    metric_name: str = "score"
+    n_champion: int
+    n_challenger: int
+    champion_mean: float
+    challenger_mean: float
+    mean_diff: float
+    standard_error: float
+    ci_lower: float
+    ci_upper: float
+    confidence_level: float
+    p_value: float
+    cohens_d: float
+    significant: bool
+    verdict: GateVerdict
+    reason: str
+
+
+def run_unpaired_comparison_test(
+    champion_scores: Sequence[float] | np.ndarray,
+    challenger_scores: Sequence[float] | np.ndarray,
+    config: ComparisonConfig | None = None,
+) -> UnpairedComparisonResult:
+    """Run unpaired Champion vs. Challenger test and return gated UnpairedComparisonResult."""
+    cfg = config or ComparisonConfig()
+    stats = compute_unpaired_bootstrap_stats(
+        champion_scores,
+        challenger_scores,
+        alpha=cfg.alpha,
+        n_bootstrap=cfg.n_bootstrap,
+        higher_is_better=cfg.higher_is_better,
+        seed=cfg.seed,
+    )
+    significant = stats.p_value < cfg.alpha
+    verdict, reason = decide_superiority_verdict(
+        mean_diff=stats.mean_diff,
+        p_value=stats.p_value,
+        cohens_dz=stats.cohens_d,
+        significant=significant,
+        cfg=cfg,
+    )
+    return UnpairedComparisonResult(
+        metric_name=cfg.metric_name,
+        n_champion=stats.n_champion,
+        n_challenger=stats.n_challenger,
+        champion_mean=stats.champion_mean,
+        challenger_mean=stats.challenger_mean,
+        mean_diff=stats.mean_diff,
+        standard_error=stats.standard_error,
+        ci_lower=stats.ci_lower,
+        ci_upper=stats.ci_upper,
+        confidence_level=stats.confidence_level,
+        p_value=stats.p_value,
+        cohens_d=stats.cohens_d,
+        significant=significant,
+        verdict=verdict,
+        reason=reason,
+    )

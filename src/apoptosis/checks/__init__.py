@@ -22,12 +22,17 @@ from apoptosis.checks.slices import (
     evaluate_slices,
     run_slice_regression_test,
 )
+from apoptosis.checks.unpaired import (
+    UnpairedComparisonResult,
+    run_unpaired_comparison_test,
+)
 
 __all__ = [
     "NonInferiorityReport",
     "SafeguardResult",
     "SliceComparison",
     "SliceReport",
+    "UnpairedComparisonResult",
     "compare_paired_scores",
     "compare_with_human_annotations",
     "decide_non_inferiority_verdict",
@@ -40,4 +45,5 @@ __all__ = [
     "run_paired_comparison_test",
     "run_safeguard_suite",
     "run_slice_regression_test",
+    "run_unpaired_comparison_test",
 ]
