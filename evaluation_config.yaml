@@ -17,6 +17,11 @@ data:
     # artifact_path: eval_results.json      # Optional MLflow artifact path
 
   columns:
+    # Model column combinations by scenario (Required vs. Optional):
+    #   - champion_col + challenger_col: Required for 2-model reference/numeric scenarios (1, 14, 15, 16);
+    #     omit both for pairwise preference (Scenario 1) with human_annotation_cols ("champion"/"challenger"/"tie").
+    #   - challenger_col (or champion_col): Required for 1-model cold start (Scenario 3, + hyperparameters.target_floor).
+    #   - slice_col: Required for Scenario 16; safeguards: Required for Scenario 15; rule_cols: Required for Scenario 14.
     champion_col: champion_output
     challenger_col: challenger_output
     paired_items: true
@@ -24,17 +29,20 @@ data:
       - human_annotation
     # llm_judge_cols: []
     # position_swapped_judge: false
-    # slice_col: sku_id
+    # slice_col: sku_id                     # Required for Scenario 16
     # secondary_metric_cols: []
     # efficiency_cols: []
 
 hyperparameters:
-  metric_name: exact_match
-  higher_is_better: true
+  metric_name: exact_match                  # Optional (has default) — active across Scenarios 1, 3, 14, 15, 16
+  higher_is_better: true                    # Optional (has default) — active across Scenarios 1, 3, 14, 15, 16
+  # False-alarm budget: p_value < alpha gate, (1 - alpha) CI width, and Holm-Bonferroni level.
+  # Rule of thumb: 0.01 (strict), 0.05 (standard), 0.10 (lenient).
+  # Optional (has default) — active across Scenarios 1, 3, 14, 15, 16.
   alpha: 0.05
-  min_mean_diff: 0.01
-  min_effect_size: 0.2
-  n_bootstrap: 2000
-  # seed: null
-  # target_floor: 0.85                      # Required when evaluating 1 model (cold start)
-  # non_inferiority_margin: 0.05
+  min_mean_diff: 0.01                       # Optional (has default) — min practical mean diff for superiority gates (Scenarios 1, 3, 14, 16)
+  min_effect_size: 0.2                      # Optional (has default) — min standardized effect size for superiority gates (Scenarios 1, 3, 14, 16)
+  n_bootstrap: 2000                         # Optional (has default) — bootstrap resamples; higher = steadier, slower (Scenarios 1, 3, 14, 15, 16)
+  # seed: null                              # Optional (has default) — RNG seed for reproducibility (Scenarios 1, 3, 14, 15, 16)
+  # target_floor: 0.85                      # Required for Scenario 3 (1-model cold start); unused in 2-model scenarios
+  # non_inferiority_margin: 0.05            # Optional (defaults to 0.05) — default tolerance -Delta when Scenario 15 safeguards omit margin
