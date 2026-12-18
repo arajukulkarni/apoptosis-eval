@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
+import pandas as pd  # type: ignore[import-untyped]
 from pydantic import BaseModel
 
 from apoptosis.capabilities import ResolvedPlan, Topology, resolve_capabilities
+from apoptosis.checks.human_panel import HumanPanelReport, run_human_panel_check
 from apoptosis.checks.non_inferiority import NonInferiorityReport, run_safeguard_suite
 from apoptosis.checks.paired import run_cold_start_test, run_paired_comparison_test
 from apoptosis.checks.slices import SliceReport, run_slice_regression_test
@@ -21,6 +23,7 @@ class EvaluationReport(BaseModel):
     """Result of running all configured checks for an EvaluationConfig."""
 
     plan: ResolvedPlan
+    human_panel: HumanPanelReport | None = None
     overall: ComparisonResult | None = None
     unpaired: UnpairedComparisonResult | None = None
     slices: SliceReport | None = None
@@ -31,29 +34,47 @@ class EvaluationReport(BaseModel):
 
 
 def evaluate_from_config(cfg: EvaluationConfig) -> EvaluationReport:
-    """Load data from cfg.source, resolve capabilities, and run configured tests."""
+    """Load data from cfg.source, resolve capabilities, and run configured tests.
+
+    Multi-human configurations require at least one model: Scenario 2 gates 2 models
+    (Champion + Challenger) with 2+ human raters, while Scenario 4 gates 1 model
+    (no Champion needed) against ``thresholds.target_floor`` with 2+ human raters.
+    For 0-model human-only audits without release gating, call
+    ``apoptosis.checks.human_panel.run_human_panel_check()`` directly.
+    """
     df = load_dataframe(cfg.source)
     profile = cfg.to_capability_profile(df)
     plan = resolve_capabilities(profile)
     cols = cfg.columns
 
+    human_panel_report: HumanPanelReport | None = None
     overall: ComparisonResult | None = None
     unpaired_report: UnpairedComparisonResult | None = None
     slice_report: SliceReport | None = None
     safeguard_report: NonInferiorityReport | None = None
-    supported_now = {1, 3, 14, 15, 16, 19}
+    supported_now = {1, 2, 3, 4, 14, 15, 16, 19}
     unsupported = [sid for sid in plan.scenario_ids if sid not in supported_now]
 
-    human_col = cols.human_annotation_cols[0] if cols.human_annotation_cols else None
+    if 2 in plan.scenario_ids or 4 in plan.scenario_ids:
+        human_panel_report = run_human_panel_check(
+            df[cols.human_annotation_cols],
+            min_rater_agreement=cfg.thresholds.min_rater_agreement,
+        )
+        human_ref: str | pd.Series | None = pd.Series(
+            human_panel_report.consensus, index=df.index
+        )
+    else:
+        human_ref = cols.human_annotation_cols[0] if cols.human_annotation_cols else None
 
     if plan.topology is Topology.TWO_MODEL_PAIRED and (
-        1 in plan.scenario_ids or 14 in plan.scenario_ids
+        1 in plan.scenario_ids or 2 in plan.scenario_ids or 14 in plan.scenario_ids
     ):
         if cols.champion_col and cols.challenger_col:
-            champ_scores = score_model_column(df, cols.champion_col, human_col)
-            chal_scores = score_model_column(df, cols.challenger_col, human_col)
-        elif human_col is not None:
-            champ_scores, chal_scores = score_pairwise_human(df[human_col])
+            champ_scores = score_model_column(df, cols.champion_col, human_ref)
+            chal_scores = score_model_column(df, cols.challenger_col, human_ref)
+        elif human_ref is not None:
+            ref_series = df[human_ref] if isinstance(human_ref, str) else human_ref
+            champ_scores, chal_scores = score_pairwise_human(ref_series)
         else:
             raise ValueError("Cannot score paired comparison without model or human columns.")
 
@@ -67,7 +88,7 @@ def evaluate_from_config(cfg: EvaluationConfig) -> EvaluationReport:
             )
 
     elif plan.topology is Topology.SINGLE_MODEL and (
-        3 in plan.scenario_ids or 14 in plan.scenario_ids
+        3 in plan.scenario_ids or 4 in plan.scenario_ids or 14 in plan.scenario_ids
     ):
         model_col = cols.challenger_col or cols.champion_col
         if model_col is None:
@@ -77,7 +98,7 @@ def evaluate_from_config(cfg: EvaluationConfig) -> EvaluationReport:
             raise ValueError(
                 "1-model cold-start evaluation requires 'thresholds.target_floor'."
             )
-        scores = score_model_column(df, model_col, human_col)
+        scores = score_model_column(df, model_col, human_ref)
         overall = run_cold_start_test(scores, target_floor=target, config=cfg.thresholds)
         if 16 in plan.scenario_ids and cols.slice_col:
             slice_report = run_slice_regression_test(
@@ -92,8 +113,8 @@ def evaluate_from_config(cfg: EvaluationConfig) -> EvaluationReport:
             raise ValueError(
                 "Unpaired comparison (Scenario 19) requires both champion_col and challenger_col."
             )
-        champ_scores = score_model_column(df, cols.champion_col, human_col, drop_na=True)
-        chal_scores = score_model_column(df, cols.challenger_col, human_col, drop_na=True)
+        champ_scores = score_model_column(df, cols.champion_col, human_ref, drop_na=True)
+        chal_scores = score_model_column(df, cols.challenger_col, human_ref, drop_na=True)
         unpaired_report = run_unpaired_comparison_test(
             champ_scores,
             chal_scores,
@@ -121,7 +142,11 @@ def evaluate_from_config(cfg: EvaluationConfig) -> EvaluationReport:
         )
 
     final_verdict = primary.verdict
-    reason_parts: list[str] = [primary.reason]
+    reason_parts: list[str] = []
+    if human_panel_report is not None and human_panel_report.verdict is GateVerdict.DO_NOT_SHIP:
+        final_verdict = GateVerdict.DO_NOT_SHIP
+        reason_parts.append(human_panel_report.reason)
+    reason_parts.append(primary.reason)
     if slice_report is not None and slice_report.verdict is GateVerdict.DO_NOT_SHIP:
         final_verdict = GateVerdict.DO_NOT_SHIP
         reason_parts.append(slice_report.reason)
@@ -131,6 +156,7 @@ def evaluate_from_config(cfg: EvaluationConfig) -> EvaluationReport:
 
     return EvaluationReport(
         plan=plan,
+        human_panel=human_panel_report,
         overall=overall,
         unpaired=unpaired_report,
         slices=slice_report,

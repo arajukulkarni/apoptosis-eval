@@ -121,7 +121,10 @@ class ResolvedPlan(BaseModel):
 def resolve_capabilities(profile: CapabilityProfile) -> ResolvedPlan:
     """Resolve topology, graders, scenario IDs (1-20), and checks from available data."""
     if not profile.has_champion and not profile.has_challenger:
-        raise ValueError("At least one model (has_champion or has_challenger) must be available.")
+        raise ValueError(
+            "At least one model (has_champion or has_challenger) must be available for release "
+            "gating; use run_human_panel_check() directly to audit human raters without models."
+        )
 
     graders = _detect_graders(profile)
     topology = _detect_topology(profile, graders)

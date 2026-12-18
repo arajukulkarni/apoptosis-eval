@@ -632,3 +632,144 @@ def test_evaluate_from_config_scenario_14_single_model_cold_start(tmp_path: Path
     assert report.overall is not None
     assert report.verdict is GateVerdict.SHIP
     assert report.unsupported_scenarios == []
+
+
+def test_evaluate_scenario_2_multi_human_ships_with_outlier_flag() -> None:
+    cfg = EvaluationConfig(
+        source=DataSourceConfig(uri="data/sample_multi_human.csv"),
+        columns=ColumnMapping(
+            champion_col="champion_output",
+            challenger_col="challenger_output",
+            human_annotation_cols=["human_1", "human_2", "human_3"],
+        ),
+        thresholds=ThresholdSettings(
+            min_rater_agreement=0.4,
+            alpha=0.05,
+            n_bootstrap=300,
+            seed=42,
+        ),
+    )
+    report = evaluate_from_config(cfg)
+    assert report.plan.scenario_ids == [2]
+    assert report.unsupported_scenarios == []
+    assert report.human_panel is not None
+    assert report.human_panel.verdict is GateVerdict.SHIP
+    assert report.human_panel.primary_agreement_metric == "fleiss_kappa"
+    assert report.human_panel.primary_agreement_score >= 0.4
+    assert report.human_panel.outlier_raters == ["human_3"]
+    assert report.overall is not None
+    assert report.overall.verdict is GateVerdict.SHIP
+    assert report.verdict is GateVerdict.SHIP
+
+
+def test_evaluate_scenario_2_noisy_raters_blocks_ship(tmp_path: Path) -> None:
+    csv_path = tmp_path / "noisy_panel.csv"
+    rows = [
+        "champion_output,challenger_output,human_1,human_2,human_3",
+        "no,yes,yes,no,no",
+        "no,yes,no,yes,no",
+        "no,yes,no,no,yes",
+        "no,yes,yes,no,yes",
+        "no,yes,no,yes,yes",
+        "no,yes,yes,yes,no",
+        "no,yes,yes,no,no",
+        "no,yes,no,yes,no",
+        "no,yes,no,no,yes",
+        "no,yes,yes,no,yes",
+        "no,yes,no,yes,yes",
+        "no,yes,yes,yes,no",
+    ]
+    csv_path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+    cfg = EvaluationConfig(
+        source=DataSourceConfig(uri=str(csv_path)),
+        columns=ColumnMapping(
+            champion_col="champion_output",
+            challenger_col="challenger_output",
+            human_annotation_cols=["human_1", "human_2", "human_3"],
+        ),
+        thresholds=ThresholdSettings(
+            min_rater_agreement=0.4,
+            alpha=0.05,
+            n_bootstrap=300,
+            seed=42,
+        ),
+    )
+    report = evaluate_from_config(cfg)
+    assert report.plan.scenario_ids == [2]
+    assert report.human_panel is not None
+    assert report.human_panel.verdict is GateVerdict.DO_NOT_SHIP
+    assert report.verdict is GateVerdict.DO_NOT_SHIP
+    assert report.human_panel.reason in report.reason
+
+
+def test_evaluate_scenario_4_multi_human_cold_start_ships() -> None:
+    from apoptosis.capabilities import Topology
+
+    cfg = EvaluationConfig(
+        source=DataSourceConfig(uri="data/sample_multi_human.csv"),
+        columns=ColumnMapping(
+            challenger_col="challenger_output",
+            human_annotation_cols=["human_1", "human_2", "human_3"],
+        ),
+        thresholds=ThresholdSettings(
+            target_floor=0.60,
+            min_rater_agreement=0.4,
+            alpha=0.05,
+            n_bootstrap=300,
+            seed=42,
+        ),
+    )
+    report = evaluate_from_config(cfg)
+    assert report.plan.topology is Topology.SINGLE_MODEL
+    assert report.plan.scenario_ids == [4]
+    assert report.unsupported_scenarios == []
+    assert report.human_panel is not None
+    assert report.human_panel.verdict is GateVerdict.SHIP
+    assert report.overall is not None
+    assert report.overall.verdict is GateVerdict.SHIP
+    assert report.verdict is GateVerdict.SHIP
+
+
+def test_cli_evaluate_multi_human_short_and_long(tmp_path: Path) -> None:
+    cfg_path = tmp_path / "multi_human.yaml"
+    cfg_path.write_text(
+        "\n".join(
+            [
+                "data:",
+                "  source:",
+                "    uri: data/sample_multi_human.csv",
+                "  columns:",
+                "    champion_col: champion_output",
+                "    challenger_col: challenger_output",
+                "    human_annotation_cols: [human_1, human_2, human_3]",
+                "hyperparameters:",
+                "  min_rater_agreement: 0.4",
+                "  alpha: 0.05",
+                "  n_bootstrap: 300",
+                "  seed: 42",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    runner = CliRunner()
+    res_short = runner.invoke(main, ["evaluate", "--config", str(cfg_path), "--short"])
+    assert res_short.exit_code == 0
+    assert "Human Panel: SHIP (fleiss_kappa=" in res_short.output
+    assert "outliers=['human_3']" in res_short.output
+
+    res_short_json = runner.invoke(
+        main, ["evaluate", "--config", str(cfg_path), "--short", "--json"]
+    )
+    assert res_short_json.exit_code == 0
+    payload = json.loads(res_short_json.output)
+    assert payload["verdict"] == "SHIP"
+    assert payload["human_panel"]["verdict"] == "SHIP"
+    assert payload["human_panel"]["primary_agreement_metric"] == "fleiss_kappa"
+    assert payload["human_panel"]["outlier_raters"] == ["human_3"]
+
+    res_long = runner.invoke(main, ["evaluate", "--config", str(cfg_path), "--long"])
+    assert res_long.exit_code == 0
+    assert "Human Panel:  Human panel agreement passed" in res_long.output
+    assert "Final Verdict: SHIP" in res_long.output

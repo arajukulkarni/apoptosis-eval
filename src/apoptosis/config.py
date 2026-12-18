@@ -107,6 +107,15 @@ class ThresholdSettings(ComparisonConfig):
         ge=0.0,
         description="Maximum acceptable regression delta on safeguard metrics.",
     )
+    min_rater_agreement: float = Field(
+        default=0.4,
+        ge=-1.0,
+        le=1.0,
+        description=(
+            "Minimum inter-rater agreement (Fleiss' kappa / Krippendorff's alpha) "
+            "required to trust a multi-human panel."
+        ),
+    )
 
 
 class DataConfig(BaseModel):

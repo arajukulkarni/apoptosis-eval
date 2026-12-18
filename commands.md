@@ -32,7 +32,7 @@ Run the full unit + adversarial suite, linter, and type checker:
 >
 > **Tip (`--explain` & `.env`):** Both `apoptosis compare` and `apoptosis evaluate` also support `--explain` (works with `--short`, `--long`, and `--json`) to append a plain-English LLM explanation and print the actual model used (`Explanation (<model>):` in text, `"explanation_model"` in JSON). Copy `.env.example` to `.env` and set `LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL` (or export them in your environment).
 
-Implemented execution paths in `apoptosis.evaluation.runner` (`evaluate_from_config`) cover **Scenarios 1, 3, 14, 15, 16, and 19** (with `apoptosis compare` also supporting Scenario 1 directly).
+Implemented execution paths in `apoptosis.evaluation.runner` (`evaluate_from_config`) cover **Scenarios 1, 2, 3, 4, 14, 15, 16, and 19** (with `apoptosis compare` also supporting Scenario 1 directly).
 
 ### Scenario 1: Single Human + Champion + Challenger
 
@@ -106,6 +106,36 @@ uv run apoptosis evaluate --config evaluation_config.yaml --long --json
 .venv/bin/pytest -k "test_cli_plan_and_evaluate_with_evaluation_config or test_clear_improvement_ships"
 ```
 
+### Scenario 2: Multiple Humans + Champion + Challenger (2 Models)
+
+> **When to use:** Compare **2 models** (Champion + Challenger) gated by `>= 2` human raters. For 1 model (no Champion needed), see Scenario 4; for 0-model human-only auditing, use `run_human_panel_check()` directly (shown under Scenario 4).
+
+```bash
+# Multi-human panel agreement + paired Champion vs. Challenger on data/sample_multi_human.csv (-> SHIP, flags human_3 as outlier)
+cat <<'EOF' > /tmp/apoptosis_multi_human.yaml
+data:
+  source:
+    uri: data/sample_multi_human.csv
+  columns:
+    champion_col: champion_output
+    challenger_col: challenger_output
+    human_annotation_cols: [human_1, human_2, human_3]
+hyperparameters:
+  min_rater_agreement: 0.4
+  alpha: 0.05
+  n_bootstrap: 300
+  seed: 42
+EOF
+uv run apoptosis evaluate --config /tmp/apoptosis_multi_human.yaml --short
+uv run apoptosis evaluate --config /tmp/apoptosis_multi_human.yaml --short --json
+uv run apoptosis evaluate --config /tmp/apoptosis_multi_human.yaml --long
+uv run apoptosis evaluate --config /tmp/apoptosis_multi_human.yaml --long --json
+
+# Scenario 2 unit & pipeline tests
+.venv/bin/pytest tests/test_agreement.py tests/test_human_panel.py
+.venv/bin/pytest tests/test_evaluation_pipeline.py -k "scenario_2 or multi_human"
+```
+
 ### Scenario 3: Single Human + 1 Model (Cold Start)
 
 ```bash
@@ -130,6 +160,38 @@ uv run apoptosis evaluate --config /tmp/apoptosis_cold_start.yaml --long --json
 
 # Scenario 3 unit & pipeline tests
 .venv/bin/pytest tests/test_evaluation_pipeline.py -k "test_evaluate_from_config_single_model_cold_start or test_sample_datasets_evaluate_from_config"
+```
+
+### Scenario 4: Multiple Humans + 1 Model (Cold Start, No Champion Needed)
+
+> **When to use:** Gate **1 model** (`challenger_col` or `champion_col`, no Champion needed) against `target_floor` using `>= 2` human raters. For 0-model human-only auditing without any model columns, run `run_human_panel_check()` directly.
+
+```bash
+# Multi-human panel agreement + 1-model cold start against target_floor on data/sample_multi_human.csv (-> SHIP)
+cat <<'EOF' > /tmp/apoptosis_multi_human_cold_start.yaml
+data:
+  source:
+    uri: data/sample_multi_human.csv
+  columns:
+    challenger_col: challenger_output
+    human_annotation_cols: [human_1, human_2, human_3]
+hyperparameters:
+  target_floor: 0.60
+  min_rater_agreement: 0.4
+  alpha: 0.05
+  n_bootstrap: 300
+  seed: 42
+EOF
+uv run apoptosis evaluate --config /tmp/apoptosis_multi_human_cold_start.yaml --short
+uv run apoptosis evaluate --config /tmp/apoptosis_multi_human_cold_start.yaml --short --json
+uv run apoptosis evaluate --config /tmp/apoptosis_multi_human_cold_start.yaml --long
+uv run apoptosis evaluate --config /tmp/apoptosis_multi_human_cold_start.yaml --long --json
+
+# Scenario 4 unit & pipeline tests
+.venv/bin/pytest tests/test_evaluation_pipeline.py -k "scenario_4 or multi_human"
+
+# Standalone 0-model human-panel audit (no model columns required)
+.venv/bin/python -c "import pandas as pd; from apoptosis.checks.human_panel import run_human_panel_check; df = pd.read_csv('data/sample_multi_human.csv'); r = run_human_panel_check(df[['human_1', 'human_2', 'human_3']]); print(r.verdict, r.primary_agreement_metric, round(r.primary_agreement_score, 4), r.outlier_raters)"
 ```
 
 ### Scenario 14: Deterministic Rules / Assertions
@@ -258,6 +320,35 @@ uv run apoptosis evaluate --config /tmp/apoptosis_latency_slices.yaml --long --j
 .venv/bin/pytest tests/test_evaluation_pipeline.py -k "test_holm_bonferroni or test_evaluate_slices_catches_cannibalization or test_evaluate_from_config_with_slices or test_cold_start_with_slices_runs_scenario_16 or test_sample_datasets_evaluate_from_config"
 ```
 
+### Scenario 19: Unpaired / Shadow Traffic Comparison
+
+```bash
+# Unpaired shadow-traffic comparison on data/sample_unpaired.csv (-> SHIP)
+cat <<'EOF' > /tmp/apoptosis_unpaired.yaml
+data:
+  source:
+    uri: data/sample_unpaired.csv
+  columns:
+    champion_col: champion_output
+    challenger_col: challenger_output
+    paired_items: false
+    human_annotation_cols: [champion_output]
+hyperparameters:
+  metric_name: shadow_score
+  alpha: 0.05
+  n_bootstrap: 400
+  seed: 42
+EOF
+uv run apoptosis evaluate --config /tmp/apoptosis_unpaired.yaml --short
+uv run apoptosis evaluate --config /tmp/apoptosis_unpaired.yaml --short --json
+uv run apoptosis evaluate --config /tmp/apoptosis_unpaired.yaml --long
+uv run apoptosis evaluate --config /tmp/apoptosis_unpaired.yaml --long --json
+
+# Scenario 19 unit & pipeline tests
+.venv/bin/pytest tests/test_unpaired.py
+.venv/bin/pytest tests/test_evaluation_pipeline.py -k "scenario_19"
+```
+
 ---
 
 ## 3. Capability-by-Capability Reference (Scenarios 1–20)
@@ -270,9 +361,9 @@ Every scenario in `knowledge_base/capabilities/capability_matrix.md` is resolved
 | # | Scenario | Status | Command(s) to Test |
 |---:|---|---|---|
 | 1 | Single Human + Champion + Challenger | `[Implemented]` | `uv run apoptosis evaluate --config evaluation_config.yaml --json` <br> `uv run apoptosis compare --input data/sample_eval.csv --config evaluation_config.yaml --json` <br> `.venv/bin/pytest -k "test_cli_plan_and_evaluate_with_evaluation_config or test_clear_improvement_ships"` |
-| 2 | Multiple Humans + Champion + Challenger | `[Plan Only / Planned]` | `.venv/bin/pytest tests/test_capabilities.py -k "test_resolve_all_20_scenarios"` (case: `human_raters=3`) <br> `.venv/bin/pytest tests/test_capabilities.py -k "test_load_capability_config_yaml"` |
+| 2 | Multiple Humans + Champion + Challenger | `[Implemented]` | `data/sample_multi_human.csv` via `apoptosis evaluate` (see above) <br> `.venv/bin/pytest tests/test_agreement.py tests/test_human_panel.py` <br> `.venv/bin/pytest tests/test_evaluation_pipeline.py -k "scenario_2 or multi_human"` |
 | 3 | Single Human + 1 Model (Cold Start) | `[Implemented]` | `data/sample_cold_start.csv` via `apoptosis evaluate` (see above) <br> `.venv/bin/pytest tests/test_evaluation_pipeline.py -k "test_evaluate_from_config_single_model_cold_start or test_sample_datasets_evaluate_from_config"` <br> `.venv/bin/pytest tests/test_capabilities.py -k "test_resolve_all_20_scenarios"` (case: `has_champion=False, human_raters=1`) |
-| 4 | Multiple Humans + 1 Model (Cold Start) | `[Plan Only / Planned]` | `.venv/bin/pytest tests/test_capabilities.py -k "test_resolve_all_20_scenarios"` (case: `has_champion=False, human_raters=3`) |
+| 4 | Multiple Humans + 1 Model (Cold Start) | `[Implemented]` | `data/sample_multi_human.csv` via `apoptosis evaluate` (see above) <br> `.venv/bin/pytest tests/test_evaluation_pipeline.py -k "scenario_4 or multi_human"` |
 | 5 | LLM-as-a-Judge + Champion + Challenger | `[Plan Only / Planned]` | `.venv/bin/pytest tests/test_capabilities.py -k "test_resolve_all_20_scenarios or test_llm_judge_without_position_swap_warns"` |
 | 6 | LLM-as-a-Judge + 1 Model (Cold Start) | `[Plan Only / Planned]` | `.venv/bin/pytest tests/test_capabilities.py -k "test_resolve_all_20_scenarios"` (case: `has_champion=False, llm_judges=1`) |
 | 7 | LLM Judge + Single Human + Champion + Challenger | `[Plan Only / Planned]` | `.venv/bin/pytest tests/test_capabilities.py -k "test_resolve_all_20_scenarios"` (case: `human_raters=1, llm_judges=1`) |

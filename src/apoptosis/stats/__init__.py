@@ -1,5 +1,11 @@
 """Pure statistical calculations (bootstrap, p-values, SE, Cohen's dz, Holm-Bonferroni)."""
 
+from apoptosis.stats.agreement import (
+    AgreementSummary,
+    InterRaterAnalyzer,
+    PairwiseKappa,
+    compute_inter_rater_agreement,
+)
 from apoptosis.stats.bootstrap import (
     PairedStatsSummary,
     bootstrap_confidence_interval,
@@ -20,11 +26,15 @@ from apoptosis.stats.unpaired import (
 )
 
 __all__ = [
+    "AgreementSummary",
+    "InterRaterAnalyzer",
     "PairedStatsSummary",
+    "PairwiseKappa",
     "UnpairedBootstrapAnalyzer",
     "UnpairedStatsSummary",
     "bootstrap_confidence_interval",
     "compute_cohens_dz",
+    "compute_inter_rater_agreement",
     "compute_paired_bootstrap_stats",
     "compute_paired_differences",
     "compute_standard_error",

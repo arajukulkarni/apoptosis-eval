@@ -166,23 +166,52 @@ Since $-0.40 > -1.00$, we **reject $H_0$** and declare the Challenger non-inferi
 
 ---
 
-## 8. Inter-Rater Agreement (Cohen's $\kappa$) & Position-Swap Bias
+## 8. Inter-Rater Agreement (Cohen's $\kappa$, Fleiss' $\kappa$, Krippendorff's $\alpha$) & Position-Swap Bias
 
 ### Theory
-For LLM-as-a-Judge (`apoptosis.judge`), we verify agreement against golden human labels using **Cohen's $\kappa$**:
-$$\kappa = \frac{p_o - p_e}{1 - p_e}, \quad p_e = \sum_{c} p_{\text{judge}, c} \cdot p_{\text{human}, c}$$
-And we run every pair in both orders `(A, B)` and `(B, A)` to detect position bias.
+For LLM-as-a-Judge (`apoptosis.judge`) and multi-human annotation (`apoptosis.stats.agreement`), we measure inter-rater agreement beyond chance:
+
+1. **Cohen's $\kappa$ (2 raters, pairwise):**
+   $$\kappa = \frac{p_o - p_e}{1 - p_e}, \quad p_e = \sum_{c} p_{A, c} \cdot p_{B, c}$$
+   We also run every LLM judge pair in both orders `(A, B)` and `(B, A)` to detect position bias.
+
+2. **Fleiss' $\kappa$ ($m \ge 2$ raters, categorical/discrete ratings):**
+   Across $N$ items with $n_i \ge 2$ valid ratings per item (total valid ratings $T = \sum_{i=1}^N n_i$, category counts $c_{i,c}$):
+   $$\kappa_{\text{Fleiss}} = \frac{\bar{P} - P_e}{1 - P_e}, \quad \bar{P} = \frac{1}{N}\sum_{i=1}^N \frac{\sum_c c_{i,c}(c_{i,c} - 1)}{n_i(n_i - 1)}, \quad P_e = \sum_c \left(\frac{\sum_{i=1}^N c_{i,c}}{T}\right)^2$$
+
+3. **Krippendorff's $\alpha$ ($m \ge 2$ raters, handles missing ratings):**
+   Retaining units $u$ with $m_u \ge 2$ valid ratings ($n = \sum_u m_u$ total retained ratings):
+   $$\alpha = 1 - \frac{D_o}{D_e}$$
+   - **Nominal** (`is_numeric=False`): $D_o = \frac{1}{n}\sum_u \frac{m_u^2 - \sum_c c_{u,c}^2}{m_u - 1}$, $\;D_e = \frac{n^2 - \sum_c c_{\cdot,c}^2}{n(n - 1)}$.
+   - **Interval** (`is_numeric=True`, squared-difference): $D_o = \frac{1}{n}\sum_u \frac{2 m_u \sum_{v \in u}(v - \bar{v}_u)^2}{m_u - 1}$, $\;D_e = \frac{2\sum_v (v - \bar{v})^2}{n - 1}$.
+
+### Interpretation Scales
+
+**Landis & Koch Agreement Scale ($\kappa$):**
+| $\kappa$ Range | Interpretation |
+|---|---|
+| $< 0.00$ | Worse than chance |
+| $0.00\text{--}0.20$ | Slight |
+| $0.21\text{--}0.40$ | Fair |
+| $0.41\text{--}0.60$ | Moderate |
+| $0.61\text{--}0.80$ | Substantial |
+| $0.81\text{--}1.00$ | Almost Perfect |
+
+**Krippendorff's $\alpha$ Thresholds:**
+- $\alpha \ge 0.80$: **Reliable** (safe for release-gate decisions)
+- $0.67 \le \alpha < 0.80$: **Tentative** (draw tentative conclusions only)
+- $\alpha < 0.67$: **Unreliable** (insufficient rater consistency)
 
 ### Walkthrough Example ($n = 10$ golden prompts, binary `Win` / `Loss`)
-Suppose Human vs. Judge counts are:
-- Both `Win`: $5$, Both `Loss`: $3$ $\implies p_o = \frac{5 + 3}{10} = 0.80$
-- Human `Win` / Judge `Loss`: $1$, Human `Loss` / Judge `Win`: $1$
-- Marginals: $p_{\text{human, Win}} = 0.60$, $p_{\text{judge, Win}} = 0.60$; $p_{\text{human, Loss}} = 0.40$, $p_{\text{judge, Loss}} = 0.40$.
-- Expected chance agreement: $p_e = (0.60 \times 0.60) + (0.40 \times 0.40) = 0.36 + 0.16 = 0.52$.
-- **Cohen's $\kappa$:** $\kappa = \frac{0.80 - 0.52}{1 - 0.52} = \frac{0.28}{0.48} \approx 0.5833$.
+Suppose Rater A vs. Rater B counts are:
+- Both `Win`: $6$, Both `Loss`: $3$ $\implies p_o = \frac{6 + 3}{10} = 0.90$
+- Rater A `Win` / Rater B `Loss`: $1$, Rater A `Loss` / Rater B `Win`: $0$
+- Distinct marginals: Rater A $= 0.70\text{ Win} / 0.30\text{ Loss}$; Rater B $= 0.60\text{ Win} / 0.40\text{ Loss}$.
+- Expected chance agreement: $p_e = (0.70 \times 0.60) + (0.30 \times 0.40) = 0.42 + 0.12 = 0.54$.
+- **Cohen's $\kappa$:** $\kappa = \frac{0.90 - 0.54}{1 - 0.54} = \frac{0.36}{0.46} \approx 0.783 \implies$ **Substantial agreement** ($0.61\text{--}0.80$).
 
 ### Adversarial Edge Cases
-- **$p_e = 1.0$:** All human and judge labels are identical (e.g., 100% `Win`). Handle $1 - p_e = 0$ explicitly rather than returning `NaN`.
+- **$p_e = 1.0$ (or $D_e = 0.0$):** All labels are identical (e.g., 100% `Win`). Handle $1 - p_e = 0$ explicitly (returning `1.0` when $p_o \approx 1.0$, else `0.0`) rather than returning `NaN`.
 - **100% position bias:** `(A, B) -> A` and `(B, A) -> B` on every prompt $\implies$ all pairs become ties/invalid and the gate halts (`DO NOT SHIP`).
 
 ---
@@ -208,7 +237,61 @@ Evaluating or training on $Y_i$ underestimates true demand by $8.0$ loaves/day a
 
 ---
 
-## 10. Engineering & Rust-Readiness Checklist
+## 10. Scenario 3: 1-Model Cold Start vs. `target_floor`
+
+### Theory
+When launching a brand-new model with no incumbent Champion (cold start), `run_cold_start_test` evaluates a single model's scores $x_1, \dots, x_n$ against a fixed quality floor $T$ (`target_floor`).
+It constructs a synthetic constant Champion baseline $x_{\text{champ}, i} = T$ for all $i \in \{1, \dots, n\}$, reducing the problem to a paired one-sample test:
+$$d_i = x_i - T \quad (\text{or } T - x_i \text{ if } \texttt{higher\_is\_better=False})$$
+Because $T$ is constant, $s_d = s_x$, $\text{SE} = s_x / \sqrt{n}$, and $d_z = (\bar{x} - T) / s_x$. The standard paired bootstrap CI, null-shifted $p$-value, and superiority verdict (`SHIP` / `DO NOT SHIP` / `INCONCLUSIVE`) then apply directly.
+
+### Worked Example ($n = 5$, `target_floor` $T = 0.80$, $\alpha = 0.05$)
+Suppose a cold-start model achieves scores $x = [0.84, 0.88, 0.82, 0.90, 0.86]$:
+- **Synthetic baseline:** $[0.80, 0.80, 0.80, 0.80, 0.80]$.
+- **Differences:** $d_i = x_i - 0.80 = [+0.04, +0.08, +0.02, +0.10, +0.06]$.
+- **Mean difference:** $\bar{d} = \frac{0.04 + 0.08 + 0.02 + 0.10 + 0.06}{5} = +0.06$.
+- **Spread & SE:** $s_d = \sqrt{\frac{(-0.02)^2 + 0.02^2 + (-0.04)^2 + 0.04^2 + 0^2}{4}} = \sqrt{0.0010} \approx 0.0316$, $\;\text{SE} = \frac{0.0316}{\sqrt{5}} \approx 0.0141$.
+- **Effect size:** $d_z = \frac{0.06}{0.03162} \approx +1.8974$.
+- **Null-shifted $p$-value:** $\tilde{d}_i = [-0.02, +0.02, -0.04, +0.04, 0.00]$. Even the most extreme resample mean ($0.04$) is below $|\bar{d}| = 0.06$, so $0$ of $B = 2{,}000$ resamples exceed $0.06 \implies p = \frac{1 + 0}{2001} \approx 0.0005 < 0.05$.
+- **Verdict:** 95% CI lies strictly above $0$ and $p < 0.05 \implies$ **`SHIP`** (provided $d_z \ge d_{\min}$).
+
+---
+
+## 11. Scenario 19: Unpaired / Shadow Traffic Comparison
+
+### Theory
+In shadow-traffic or independent A/B deployments, Champion ($n_1$ items) and Challenger ($n_2$ items) are evaluated on **different** traffic samples ($n_1$ and $n_2$ need not be equal), so item-level pairing $d_i$ does not exist. `apoptosis.stats.unpaired` computes:
+1. **Unpaired Standard Error:**
+   $$\text{SE} = \sqrt{\frac{s_1^2}{n_1} + \frac{s_2^2}{n_2}}$$
+2. **Pooled Cohen's $d$:**
+   $$d = \frac{\bar{x}_2 - \bar{x}_1}{s_{\text{pooled}}}, \quad s_{\text{pooled}} = \sqrt{\frac{(n_1 - 1) s_1^2 + (n_2 - 1) s_2^2}{n_1 + n_2 - 2}}$$
+   (negated if `higher_is_better=False`).
+3. **Two-Sample Bootstrap CI:** Independently resample $n_1$ items with replacement from Champion and $n_2$ items with replacement from Challenger $B$ times, compute $\Delta^{*(b)} = \bar{x}_2^{*(b)} - \bar{x}_1^{*(b)}$, and take $[Q_{\alpha/2}(\Delta^*), Q_{1-\alpha/2}(\Delta^*)]$.
+4. **Permutation $p$-value:** Pool all $n_1 + n_2$ scores under $H_0$ (exchangeability), randomly partition into groups of size $n_1$ and $n_2$, and compute:
+   $$p = \frac{1 + \sum_{b=1}^B \mathbb{I}\left(|\Delta_{\text{perm}}^{(b)}| \ge |\bar{x}_2 - \bar{x}_1|\right)}{B + 1}$$
+
+### Worked Example: Champion `[10, 20, 30, 40, 50]` vs. Challenger `[60, 70, 80, 90, 100]`
+1. **Group means & variances ($n_1 = n_2 = 5$):**
+   - Champion: $\bar{x}_1 = 30.0$, $\;s_1^2 = \frac{(-20)^2 + (-10)^2 + 0^2 + 10^2 + 20^2}{5 - 1} = \frac{1000}{4} = 250.0$.
+   - Challenger: $\bar{x}_2 = 80.0$, $\;s_2^2 = \frac{(-20)^2 + (-10)^2 + 0^2 + 10^2 + 20^2}{5 - 1} = \frac{1000}{4} = 250.0$.
+   - Observed difference: $\Delta_{\text{obs}} = 80.0 - 30.0 = +50.0$.
+2. **Standard Error:**
+   $$\text{SE} = \sqrt{\frac{250}{5} + \frac{250}{5}} = \sqrt{50 + 50} = \sqrt{100} = 10.0$$
+3. **Pooled Cohen's $d$:**
+   $$s_{\text{pooled}} = \sqrt{\frac{4 \times 250 + 4 \times 250}{5 + 5 - 2}} = \sqrt{250} \approx 15.8114 \implies d = \frac{50.0}{\sqrt{250}} = \sqrt{10} \approx 3.1623$$
+4. **Permutation $p$-value & Verdict:**
+   - There are $\binom{10}{5} = 252$ total ways to partition the $10$ pooled values into two groups of $5$.
+   - Because every Challenger score exceeds every Champion score, only $2$ of the $252$ splits (the observed split and its exact mirror) yield $|\Delta_{\text{perm}}| \ge 50.0$ (exact $p = 2 / 252 \approx 0.0079$; Monte Carlo permutation at $B = 2{,}000$ gives $p \approx 0.0100$).
+   - Since $p = 0.0100 < \alpha = 0.05$ and $d = 3.1623 > 0 \implies$ **`SHIP`**.
+
+### Why 3v3 Cannot Beat $\alpha = 0.05$
+With $n_1 = 3$ and $n_2 = 3$, there are only $\binom{6}{3} = 20$ possible partitions. Even with complete separation between groups, $2$ partitions (observed and mirrored) achieve $|\Delta_{\text{perm}}| \ge |\Delta_{\text{obs}}|$, so the minimum possible two-sided permutation $p$-value is:
+$$p_{\min} = \frac{2}{\binom{6}{3}} = \frac{2}{20} = 0.10 > 0.05$$
+Thus, a 3v3 unpaired test can **never** reach significance at $\alpha = 0.05$ (at least $4$v$4$ is needed, where $\binom{8}{4} = 70$ and $p_{\min} = 2/70 \approx 0.0286 < 0.05$).
+
+---
+
+## 12. Engineering & Rust-Readiness Checklist
 
 Per [AGENTS.md](../../AGENTS.md), core functions in `src/apoptosis/stats/` must be:
 - **Pure functions:** Typed arrays + explicit `seed` / `rng`; no global state or I/O.

@@ -13,9 +13,9 @@ Instead of implementing 20 separate, duplicated pipelines, `apoptosis` composes 
 | # | Scenario | Topology | Grader / Oracle | Statistical & Gate Methods | Status |
 |---:|---|---|---|---|---|
 | 1 | Single Human + Champion + Challenger | `2-model-paired` | `single-human` | Paired bootstrap CI, $p$-value, SE, Cohen's $d_z$ | **Implemented** (`apoptosis compare`) |
-| 2 | Multiple Humans + Champion + Challenger | `2-model-paired` | `multi-human` | Cohen's $\kappa$, Fleiss' $\kappa$, Krippendorff's $\alpha$, outlier rater flag, consensus + paired test | Planned |
+| 2 | Multiple Humans + Champion + Challenger | `2-model-paired` | `multi-human` | Cohen's $\kappa$, Fleiss' $\kappa$, Krippendorff's $\alpha$, outlier rater flag, consensus + paired test | **Implemented** (`apoptosis evaluate`) |
 | 3 | Single Human + 1 Model (Cold Start) | `1-model` | `single-human` | One-sample bootstrap CI & $p$-value vs. quality floor $T$ | **Implemented** (`apoptosis evaluate`) |
-| 4 | Multiple Humans + 1 Model (Cold Start) | `1-model` | `multi-human` | Inter-rater reliability + consensus vs. floor $T$ (model vs. rubric diagnosis) | Planned |
+| 4 | Multiple Humans + 1 Model (Cold Start) | `1-model` | `multi-human` | Inter-rater reliability + consensus vs. floor $T$ (model vs. rubric diagnosis) | **Implemented** (`apoptosis evaluate`) |
 | 5 | LLM-as-a-Judge + Champion + Challenger | `2-model-paired` | `llm-judge` | Position swapping `(A,B)` / `(B,A)`, position-bias rate, paired win/tie/loss test | Planned |
 | 6 | LLM-as-a-Judge + 1 Model (Cold Start) | `1-model` | `llm-judge` | Rubric scoring + one-sample test vs. floor $T$ | Planned |
 | 7 | LLM Judge + Single Human + Champion + Challenger | `2-model-paired` | `llm-judge` + `single-human` | Judge calibration (Cohen's $\kappa$ on golden set) before scaled paired test | Planned |
@@ -44,7 +44,7 @@ Instead of implementing 20 separate, duplicated pipelines, `apoptosis` composes 
    - Multi-slice + Holm-Bonferroni FWER correction (Scenario 16)
    - Unpaired / stratified shadow traffic comparison (Scenario 19)
 2. **Milestone 2 — Human Panel Reliability & LLM Judge Calibration (`apoptosis.judge`)**
-   - **Human Annotation Tasks (Prioritized — Scenarios 2, 4):** Inter-rater reliability (Cohen's $\kappa$, Fleiss' $\kappa$, Krippendorff's $\alpha$), outlier rater detection, consensus aggregation.
+   - **Human Annotation Tasks (Scenarios 2, 4 — Complete / Implemented):** Inter-rater reliability (Cohen's $\kappa$, Fleiss' $\kappa$, Krippendorff's $\alpha$), outlier rater detection, consensus aggregation.
    - **LLM Judge & Jury (Scenarios 5, 6, 7, 8, 9, 10):** Position-swapped pairwise LLM judge + LLM Jury ensemble + golden-human calibration.
    - **ML Telemetry & Drift (Scenario 20):** Moved here to support ML/numeric drift monitoring (PSI, KS, Wasserstein).
 3. **Milestone 3 — Domain Cost, Censoring, Classification & Rules (`apoptosis.simulation`, `apoptosis.rules`)**

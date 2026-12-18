@@ -10,7 +10,7 @@ from apoptosis.checks.paired import default_exact_match_scorer, parse_pairwise_p
 def score_model_column(
     df: pd.DataFrame,
     model_col: str,
-    human_col: str | None,
+    human_col: str | pd.Series | None,
     *,
     drop_na: bool = False,
 ) -> list[float]:
@@ -22,11 +22,12 @@ def score_model_column(
         raise ValueError(
             f"Column '{model_col}' is non-numeric and requires a human_annotation column."
         )
+    ref_series = df[human_col] if isinstance(human_col, str) else human_col
     if drop_na:
-        mask = df[model_col].notna() & df[human_col].notna()
-        pairs = zip(df.loc[mask, model_col], df.loc[mask, human_col], strict=True)
+        mask = df[model_col].notna() & ref_series.notna()
+        pairs = zip(df.loc[mask, model_col], ref_series.loc[mask], strict=True)
     else:
-        pairs = zip(df[model_col], df[human_col], strict=True)
+        pairs = zip(df[model_col], ref_series, strict=True)
     return [default_exact_match_scorer(out, ann) for out, ann in pairs]
 
 

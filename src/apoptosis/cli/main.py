@@ -117,6 +117,17 @@ def _format_evaluate_short(report: EvaluationReport) -> str:
         f"Verdict:    {report.verdict.value}",
         f"Scenarios:  {report.plan.scenario_ids}",
     ]
+    if report.human_panel is not None:
+        outlier_str = (
+            f", outliers={report.human_panel.outlier_raters}"
+            if report.human_panel.outlier_raters
+            else ""
+        )
+        lines.append(
+            f"Human Panel: {report.human_panel.verdict.value} "
+            f"({report.human_panel.primary_agreement_metric}="
+            f"{report.human_panel.primary_agreement_score:.4f}{outlier_str})"
+        )
     if report.overall is not None:
         lines.append(
             f"Primary:    {report.overall.verdict.value} "
@@ -152,6 +163,15 @@ def _evaluate_short_dict(report: EvaluationReport) -> dict[str, object]:
         "reason": report.reason,
         "scenario_ids": report.plan.scenario_ids,
     }
+    if report.human_panel is not None:
+        panel_payload: dict[str, object] = {
+            "verdict": report.human_panel.verdict.value,
+            "primary_agreement_metric": report.human_panel.primary_agreement_metric,
+            "primary_agreement_score": report.human_panel.primary_agreement_score,
+        }
+        if report.human_panel.outlier_raters:
+            panel_payload["outlier_raters"] = report.human_panel.outlier_raters
+        payload["human_panel"] = panel_payload
     if report.overall is not None:
         payload["primary"] = {
             "verdict": report.overall.verdict.value,
@@ -491,6 +511,9 @@ def evaluate_cmd(
     else:
         click.echo(f"Topology:     {report.plan.topology.value}")
         click.echo(f"Scenarios:    {report.plan.scenario_ids}")
+        if report.human_panel is not None:
+            click.echo("---")
+            click.echo(f"Human Panel:  {report.human_panel.reason}")
         if report.overall is not None:
             click.echo("---")
             click.echo(_format_summary(report.overall))

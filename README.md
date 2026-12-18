@@ -4,19 +4,32 @@
 
 Instead of leaving deployment decisions to gut instinct or static accuracy averages that hide catastrophic edge cases, `apoptosis` sits inside your CI/CD pipeline (GitHub Actions, GitLab CI, Databricks workflows) and composes orthogonal evaluation capabilities along four axes (see [capability_matrix.md](knowledge_base/capabilities/capability_matrix.md)):
 
-1. **Evaluation Topology:** `1-model` (cold start), `2-model-paired`, `2-model-unpaired` (shadow), `label-free-drift`
+1. **Evaluation Topology:** `1-model` (cold start), `2-model-paired`, `2-model-unpaired` (shadow), `label-free-drift` *(planned)*
 2. **Grader / Oracle:** `single-human`, `multi-human`, `llm-judge`, `llm-jury`, `deterministic-rules`, `ground-truth-numeric`, `ground-truth-censored`, `ground-truth-classification`, `agent-trajectory`
 3. **Gate Objective:** `superiority`, `target-floor`, `non-inferiority`, `pareto-sla`
 4. **Cross-Cutting Modifiers:** `multi-slice` (Holm-Bonferroni), `multi-dimensional`
+
+### Implemented Scenarios (`1, 2, 3, 4, 14, 15, 16, 19`)
+
+All 8 implemented scenarios are executable end-to-end via `apoptosis evaluate` / `apoptosis compare` (see [docs/scenarios_implemented.md](docs/scenarios_implemented.md) and [capability_matrix.md](knowledge_base/capabilities/capability_matrix.md)):
+
+- **Scenario 1:** Single Human + Champion + Challenger (`2-model-paired`)
+- **Scenario 2:** Multiple Humans + Champion + Challenger (`2-model-paired`, `multi-human` reliability + consensus; 2 models)
+- **Scenario 3:** Single Human + 1 Model Cold Start (`1-model`)
+- **Scenario 4:** Multiple Humans + 1 Model Cold Start (`1-model`, `multi-human` reliability + consensus; 1 model, no Champion needed)
+- **Scenario 14:** Deterministic Rules / Assertions + 1 or 2 Models (`deterministic-rules`)
+- **Scenario 15:** Multi-Dimensional / Non-Inferiority Safeguards ($-\Delta$)
+- **Scenario 16:** Multi-Slice / Subgroup Evaluation (Holm-Bonferroni)
+- **Scenario 19:** Unpaired / Shadow Traffic Comparison (`2-model-unpaired`)
 
 ---
 
 ## Architecture (3-Layer Separation)
 
 1. **`apoptosis.stats` — Pure Statistical Primitives**
-   - Paired differences, standard error, Cohen's $d_z$, paired bootstrap confidence intervals, null-shifted bootstrap $p$-values, and Holm-Bonferroni FWER multiple-testing correction across slices.
+   - Paired differences, standard error, Cohen's $d_z$, paired bootstrap confidence intervals, null-shifted bootstrap $p$-values, Holm-Bonferroni FWER multiple-testing correction, inter-rater agreement (Cohen's $\kappa$, Fleiss' $\kappa$, Krippendorff's $\alpha$), and unpaired two-sample bootstrap/permutation statistics.
 2. **`apoptosis.checks` — Release-Gate Checks & Decision Logic**
-   - Combines statistical primitives with `ComparisonConfig` thresholds to produce `ComparisonResult` / `SliceReport` and `GateVerdict` (`SHIP` vs. `DO NOT SHIP`) for paired comparisons, human-annotation scoring, cold-start target checks, and multi-slice regression checks.
+   - Combines statistical primitives with `ComparisonConfig` thresholds to produce `ComparisonResult` / `SliceReport` and `GateVerdict` (`SHIP` vs. `DO NOT SHIP`) for paired comparisons, multi-human panel reliability checks (`run_human_panel_check()`, used in Scenarios 2 & 4 and also callable standalone for 0-model human-panel audits), cold-start target checks, unpaired shadow-traffic comparisons, non-inferiority safeguards, and multi-slice regression checks.
 3. **`apoptosis.evaluation` — Capability-Driven Orchestration**
    - Resolves `EvaluationConfig` + data sources (`csv`, `json`, `jsonl`, `parquet`, `mlflow://`, `opik://`) via `apoptosis.capabilities` into an executable plan (`summarize_plan`, `evaluate_from_config`).
 
@@ -128,9 +141,15 @@ apoptosis/
 │   └── capabilities/
 │       └── capability_matrix.md
 ├── data/
+│   ├── sample_cold_start.csv
 │   ├── sample_eval.csv
+│   ├── sample_latency_slices.csv
+│   ├── sample_multi_human.csv
 │   ├── sample_prefs.jsonl
-│   └── sample_scores.csv
+│   ├── sample_rules.json
+│   ├── sample_safeguards.csv
+│   ├── sample_scores.csv
+│   └── sample_unpaired.csv
 ├── src/
 │   └── apoptosis/
 │       ├── __init__.py
@@ -140,19 +159,39 @@ apoptosis/
 │       ├── loaders.py
 │       ├── models.py
 │       ├── stats/          # Layer 1: pure statistical primitives
+│       │   ├── agreement.py
+│       │   ├── bootstrap.py
+│       │   ├── comparator.py
+│       │   ├── descriptive.py
+│       │   ├── multiple_testing.py
+│       │   ├── slices.py
+│       │   └── unpaired.py
 │       ├── checks/         # Layer 2: gate checks & decision logic
+│       │   ├── decision.py
+│       │   ├── human_panel.py
+│       │   ├── non_inferiority.py
+│       │   ├── paired.py
+│       │   ├── slices.py
+│       │   └── unpaired.py
 │       ├── evaluation/     # Layer 3: config-driven orchestration & scoring
+│       │   ├── runner.py
+│       │   └── scoring.py
 │       ├── cli/            # `apoptosis` CLI (`compare`, `plan`, `evaluate`)
 │       ├── result_explainer/ # Plain-English `--explain` LLM client & prompt builder
-│       ├── judge/          # Planned: LLM-as-a-Judge & human panel calibration
+│       ├── judge/          # Planned: LLM-as-a-Judge & calibration
 │       ├── simulation/     # Planned: domain cost & censoring simulators
 │       └── utils/          # Deterministic hashing & seed utilities
 └── tests/
     ├── adversarial/
+    ├── test_agreement.py
     ├── test_capabilities.py
     ├── test_cli.py
     ├── test_comparator.py
-    └── test_evaluation_pipeline.py
+    ├── test_evaluation_pipeline.py
+    ├── test_human_panel.py
+    ├── test_non_inferiority.py
+    ├── test_result_explainer.py
+    └── test_unpaired.py
 ```
 
 ---

@@ -68,6 +68,51 @@ Challenger outperforms Champion with a statistically significant +0.2000 mean im
 
 ---
 
+## Scenario 2: Multiple Humans + Champion + Challenger (`2-model-paired`)
+
+- **When It Applies:** You have **2 models** (Champion + Challenger) and `>= 2` human rater columns. (For 1 model without a Champion, use Scenario 4; for 0-model human-only auditing, call `run_human_panel_check()` directly.)
+- **Topology:** `2-model-paired`
+- **Minimum Columns Needed:** `human_annotation_cols` with `>= 2` rater columns, plus either (`champion_col` + `challenger_col`) OR pairwise preferences (`"champion"`/`"challenger"`/`"tie"`) in the rater columns.
+- **Objective:** Panel inter-rater reliability ($\kappa / \alpha \ge \text{min\_rater\_agreement}$) **plus** superiority ($p < \alpha$, $\bar{d} > 0$, $\bar{d} \ge \text{min\_mean\_diff}$, $d_z \ge \text{min\_effect\_size}$) against panel consensus.
+- **Math:**
+  1. Compute pairwise Cohen's $\kappa$, Fleiss' $\kappa$ (categorical), and Krippendorff's $\alpha$ (nominal for categorical, interval for numeric), plus leave-one-out / mean-$\kappa$ outlier rater detection (`outlier_drop_threshold = 0.15`).
+  2. Aggregate per-item panel consensus (plurality vote for categorical, mean for numeric) and score `champion_col` / `challenger_col` against the consensus series.
+  3. Run the Scenario 1 paired bootstrap superiority test (plus Scenario 15 safeguards / Scenario 16 slices if configured).
+
+### `SHIP` / `DO NOT SHIP` Criteria
+
+- **`SHIP`:** `primary_agreement_score >= min_rater_agreement` (and not `NaN`) **and** all Scenario 1 superiority conditions pass (plus any configured slices/safeguards). Outlier raters are flagged in `outlier_raters` as a diagnostic warning without blocking `SHIP` when overall panel agreement passes.
+- **`DO NOT SHIP`:** `primary_agreement_score < min_rater_agreement` (or `NaN`), or the paired superiority test fails, or any configured slice/safeguard fails.
+
+### YAML Config (`data/sample_multi_human.csv`)
+
+```yaml
+data:
+  source:
+    uri: data/sample_multi_human.csv
+  columns:
+    champion_col: champion_output
+    challenger_col: challenger_output
+    human_annotation_cols: [human_1, human_2, human_3]
+hyperparameters:
+  min_rater_agreement: 0.4
+  alpha: 0.05
+  n_bootstrap: 300
+  seed: 42
+```
+
+### CLI Commands
+
+```bash
+# Full output (default / --long)
+uv run apoptosis evaluate --config /tmp/apoptosis_multi_human.yaml --long --json
+
+# Key results only (--short)
+uv run apoptosis evaluate --config /tmp/apoptosis_multi_human.yaml --short
+```
+
+---
+
 ## Scenario 3: Single Human + 1 Model Cold Start (`1-model`)
 
 - **Topology:** `1-model`
@@ -106,6 +151,61 @@ uv run apoptosis evaluate --config /tmp/apoptosis_cold_start.yaml --long --json
 # Key results only (--short)
 uv run apoptosis evaluate --config /tmp/apoptosis_cold_start.yaml --short
 ```
+
+---
+
+## Scenario 4: Multiple Humans + 1 Model Cold Start (`1-model`)
+
+- **When It Applies:** You have **1 model** (`challenger_col` or `champion_col`, no Champion needed) and `>= 2` human rater columns evaluated against `target_floor`. (For 2 models, use Scenario 2; for 0-model human-only auditing without models, call `run_human_panel_check()` directly.)
+- **Topology:** `1-model`
+- **Minimum Columns Needed:** `challenger_col` (or `champion_col`) + `human_annotation_cols` with `>= 2` rater columns (plus `hyperparameters.target_floor`).
+- **Objective:** Panel inter-rater reliability ($\kappa / \alpha \ge \text{min\_rater\_agreement}$) **plus** target quality floor ($\mu > T$) against panel consensus.
+- **Math:**
+  1. Run `run_human_panel_check` on `human_annotation_cols` to compute Fleiss' $\kappa$, Krippendorff's $\alpha$, outlier raters, and per-item consensus.
+  2. Score the single model's outputs against `human_panel.consensus` and run the Scenario 3 one-sample bootstrap test against `target_floor` (plus Scenario 15 safeguards / Scenario 16 slices if configured).
+
+### `SHIP` / `DO NOT SHIP` Criteria
+
+- **`SHIP`:** `primary_agreement_score >= min_rater_agreement` (and not `NaN`) **and** all Scenario 3 cold-start superiority conditions pass against `target_floor` (plus any configured slices/safeguards).
+- **`DO NOT SHIP`:** `primary_agreement_score < min_rater_agreement` (or `NaN`), or `target_floor` is not beaten significantly, or any configured slice/safeguard fails.
+
+### YAML Config (`data/sample_multi_human.csv`)
+
+```yaml
+data:
+  source:
+    uri: data/sample_multi_human.csv
+  columns:
+    challenger_col: challenger_output
+    human_annotation_cols: [human_1, human_2, human_3]
+hyperparameters:
+  target_floor: 0.60
+  min_rater_agreement: 0.4
+  alpha: 0.05
+  n_bootstrap: 300
+  seed: 42
+```
+
+### CLI Commands
+
+```bash
+# Full output (default / --long)
+uv run apoptosis evaluate --config /tmp/apoptosis_multi_human_cold_start.yaml --long --json
+
+# Key results only (--short)
+uv run apoptosis evaluate --config /tmp/apoptosis_multi_human_cold_start.yaml --short
+```
+
+> **Note (0-Model Human-Only Auditing):** `evaluate_from_config` requires at least one model (`has_champion` or `has_challenger`). To audit a human annotation panel without any model columns (0 models), call `run_human_panel_check()` directly:
+>
+> ```python
+> import pandas as pd
+> from apoptosis.checks.human_panel import run_human_panel_check
+>
+> df = pd.read_csv("data/sample_multi_human.csv")
+> report = run_human_panel_check(df[["human_1", "human_2", "human_3"]], min_rater_agreement=0.4)
+> print(report.verdict, report.primary_agreement_metric, report.primary_agreement_score, report.outlier_raters)
+> ```
 
 ---
 
