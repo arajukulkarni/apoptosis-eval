@@ -6,11 +6,12 @@ from collections.abc import Sequence
 
 import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from apoptosis.checks.paired import run_paired_comparison_test
 from apoptosis.models import ComparisonConfig, ComparisonResult, GateVerdict
 from apoptosis.stats.multiple_testing import holm_bonferroni
+from apoptosis.stats.power import compute_mde_from_se
 
 
 class SliceComparison(BaseModel):
@@ -20,19 +21,25 @@ class SliceComparison(BaseModel):
     result: ComparisonResult
     adjusted_p_value: float
     regressed: bool
+    mde: float = 0.0
+    verdict: GateVerdict = GateVerdict.SHIP
+    note: str = ""
 
 
 class SliceReport(BaseModel):
-    """Aggregated Holm-Bonferroni report across all slices."""
+    """Aggregated Holm-Bonferroni & non-inferiority report across all slices."""
 
     slices: list[SliceComparison]
     regressed_slices: list[str]
+    inconclusive_slices: list[str] = Field(default_factory=list)
+    skipped_slices: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
     verdict: GateVerdict
     reason: str
 
 
 class SliceRegressionChecker:
-    """Checker for subgroup/slice-level regressions with Holm-Bonferroni correction."""
+    """Checker for subgroup/slice-level regressions with Holm-Bonferroni & non-inferiority."""
 
     def __init__(
         self,
@@ -40,12 +47,21 @@ class SliceRegressionChecker:
         champion_scores: Sequence[float] | np.ndarray,
         challenger_scores: Sequence[float] | np.ndarray,
         config: ComparisonConfig | None = None,
+        margin: float | None = None,
     ) -> None:
-        """Initialize the slice checker with labels, paired scores, and config."""
+        """Initialize the slice checker with labels, paired scores, config, and margin."""
         self.slice_labels = slice_labels
         self.champion_scores = champion_scores
         self.challenger_scores = challenger_scores
         self.cfg = config or ComparisonConfig()
+        resolved_margin = (
+            float(margin)
+            if margin is not None
+            else float(getattr(self.cfg, "non_inferiority_margin", 0.05))
+        )
+        if resolved_margin < 0.0:
+            raise ValueError(f"Non-inferiority margin must be >= 0.0, got {resolved_margin}.")
+        self.margin = resolved_margin
 
     def _validate_and_group(self) -> tuple[np.ndarray, np.ndarray, dict[str, list[int]]]:
         """Validate equal input lengths and group observation indices by slice label."""
@@ -63,69 +79,171 @@ class SliceRegressionChecker:
             grouped_indices.setdefault(str(lbl), []).append(idx)
         return champ, chal, grouped_indices
 
+    def _partition_slices(
+        self,
+        grouped_indices: dict[str, list[int]],
+    ) -> tuple[list[tuple[str, list[int]]], list[str], list[str], list[str]]:
+        """Partition slices by min_slice_n and apply small_slice_policy."""
+        min_slice_n = self.cfg.min_slice_n
+        policy = self.cfg.small_slice_policy
+
+        eligible: list[tuple[str, list[int]]] = []
+        small_names: list[str] = []
+        other_idxs: list[int] = []
+        for name, idxs in grouped_indices.items():
+            if len(idxs) >= min_slice_n:
+                eligible.append((name, idxs))
+            else:
+                small_names.append(name)
+                other_idxs.extend(idxs)
+
+        inconclusive_slices: list[str] = []
+        skipped_slices: list[str] = []
+        warnings: list[str] = []
+
+        if small_names:
+            if policy == "inconclusive":
+                inconclusive_slices.extend(small_names)
+                warnings.append(
+                    f"{len(small_names)} slice(s) below min_slice_n={min_slice_n}: "
+                    "use a coarser slice_col, define a slice hierarchy, or set small_slice_policy."
+                )
+            elif policy == "merge_other":
+                if len(other_idxs) >= min_slice_n:
+                    eligible.append(("__other__", other_idxs))
+                else:
+                    inconclusive_slices.append("__other__")
+                    warnings.append(
+                        f"Pooled '__other__' slice (from {len(small_names)} small slice(s)) "
+                        f"has n={len(other_idxs)} < min_slice_n={min_slice_n}."
+                    )
+            elif policy == "warn_skip":
+                skipped_slices.extend(small_names)
+                warnings.append(
+                    f"{len(small_names)} slice(s) unverified (n < {min_slice_n}): {small_names}."
+                )
+
+        if not eligible and not inconclusive_slices:
+            raise ValueError(f"No slices had at least {min_slice_n} paired observations.")
+        return eligible, inconclusive_slices, skipped_slices, warnings
+
     def _run_per_slice_tests(
         self,
         champ: np.ndarray,
         chal: np.ndarray,
-        grouped_indices: dict[str, list[int]],
+        eligible_slices: list[tuple[str, list[int]]],
     ) -> list[tuple[str, ComparisonResult]]:
-        """Run paired comparison tests for each slice with at least 2 observations."""
+        """Run paired comparison tests for each eligible slice at alpha_eff = alpha / m."""
+        m = len(eligible_slices)
+        if m == 0:
+            return []
+        alpha_eff = self.cfg.alpha / m
+        slice_cfg = self.cfg.model_copy(update={"alpha": alpha_eff})
         per_slice: list[tuple[str, ComparisonResult]] = []
-        for name, idxs in grouped_indices.items():
-            if len(idxs) < 2:
-                continue
-            res = run_paired_comparison_test(champ[idxs], chal[idxs], config=self.cfg)
+        for name, idxs in eligible_slices:
+            res = run_paired_comparison_test(champ[idxs], chal[idxs], config=slice_cfg)
             per_slice.append((name, res))
-
-        if not per_slice:
-            raise ValueError("No slices had at least 2 paired observations.")
         return per_slice
 
-    def _apply_holm_correction(
+    def _apply_holm_and_non_inferiority(
         self,
         per_slice: list[tuple[str, ComparisonResult]],
-    ) -> tuple[list[SliceComparison], list[str]]:
-        """Apply Holm-Bonferroni correction and identify regressed slices."""
+    ) -> tuple[list[SliceComparison], list[str], list[str]]:
+        """Apply Holm-Bonferroni correction and 3-way non-inferiority rule per slice."""
+        if not per_slice:
+            return [], [], []
+        m = len(per_slice)
         raw_ps = [res.p_value for _, res in per_slice]
         adj_ps, rejected = holm_bonferroni(raw_ps, alpha=self.cfg.alpha)
 
         slice_results: list[SliceComparison] = []
         regressed_names: list[str] = []
+        inconclusive_names: list[str] = []
+        threshold = -self.margin
+
         for (name, res), adj_p, is_rej in zip(per_slice, adj_ps, rejected, strict=True):
-            is_regressed = bool(is_rej and res.mean_diff < 0.0)
-            if is_regressed:
+            mde = compute_mde_from_se(
+                res.standard_error,
+                alpha=self.cfg.alpha,
+                power=self.cfg.power,
+                n_tests=m,
+            )
+            is_holm_regressed = bool(is_rej and res.mean_diff < 0.0)
+            if res.ci_upper < threshold or is_holm_regressed:
+                slice_verdict = GateVerdict.DO_NOT_SHIP
+                is_regressed = True
+                note = (
+                    f"regressed (CI=[{res.ci_lower:+.4f}, {res.ci_upper:+.4f}], "
+                    f"adj_p={adj_p:.4f})"
+                )
                 regressed_names.append(name)
+            elif res.ci_lower > threshold and (self.margin == 0.0 or mde <= self.margin):
+                slice_verdict = GateVerdict.SHIP
+                is_regressed = False
+                note = ""
+            else:
+                slice_verdict = GateVerdict.INCONCLUSIVE
+                is_regressed = False
+                note = f"can't rule out drops up to {mde:.2f}"
+                inconclusive_names.append(name)
+
             slice_results.append(
                 SliceComparison(
                     slice_name=name,
                     result=res,
                     adjusted_p_value=adj_p,
                     regressed=is_regressed,
+                    mde=mde,
+                    verdict=slice_verdict,
+                    note=note,
                 )
             )
-        return slice_results, regressed_names
+        return slice_results, regressed_names, inconclusive_names
 
     def run(self) -> SliceReport:
-        """Execute slice-level regression testing and return a SliceReport."""
+        """Execute slice-level regression and non-inferiority testing and return a SliceReport."""
         champ, chal, grouped = self._validate_and_group()
-        per_slice = self._run_per_slice_tests(champ, chal, grouped)
-        slice_results, regressed_names = self._apply_holm_correction(per_slice)
+        eligible, small_inconclusive, skipped, warnings = self._partition_slices(grouped)
+        per_slice = self._run_per_slice_tests(champ, chal, eligible)
+        slice_results, regressed_names, ni_inconclusive = self._apply_holm_and_non_inferiority(
+            per_slice
+        )
+        inconclusive_all = small_inconclusive + ni_inconclusive
 
         if regressed_names:
             return SliceReport(
                 slices=slice_results,
                 regressed_slices=regressed_names,
+                inconclusive_slices=inconclusive_all,
+                skipped_slices=skipped,
+                warnings=warnings,
                 verdict=GateVerdict.DO_NOT_SHIP,
                 reason=(
-                    "Holm-Bonferroni detected significant regression in slice(s): "
+                    "Slice regression detected in slice(s): "
                     f"{regressed_names}."
+                ),
+            )
+        if inconclusive_all:
+            return SliceReport(
+                slices=slice_results,
+                regressed_slices=[],
+                inconclusive_slices=inconclusive_all,
+                skipped_slices=skipped,
+                warnings=warnings,
+                verdict=GateVerdict.INCONCLUSIVE,
+                reason=(
+                    "Slice non-inferiority inconclusive for slice(s): "
+                    f"{inconclusive_all}."
                 ),
             )
         return SliceReport(
             slices=slice_results,
             regressed_slices=[],
+            inconclusive_slices=[],
+            skipped_slices=skipped,
+            warnings=warnings,
             verdict=GateVerdict.SHIP,
-            reason=f"No significant regressions detected across {len(slice_results)} slice(s).",
+            reason=f"All {len(slice_results)} slice(s) passed non-inferiority.",
         )
 
 
@@ -134,13 +252,15 @@ def run_slice_regression_test(
     champion_scores: Sequence[float] | np.ndarray,
     challenger_scores: Sequence[float] | np.ndarray,
     config: ComparisonConfig | None = None,
+    margin: float | None = None,
 ) -> SliceReport:
-    """Run paired comparisons per slice and apply Holm-Bonferroni correction."""
+    """Run paired comparisons per slice with Holm-Bonferroni and non-inferiority checks."""
     return SliceRegressionChecker(
         slice_labels,
         champion_scores,
         challenger_scores,
         config=config,
+        margin=margin,
     ).run()
 
 

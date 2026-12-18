@@ -150,6 +150,7 @@ def test_cli_compare_short_and_long_verbosity_flags(tmp_path: Path) -> None:
     assert line.startswith("Verdict: SHIP (mean_diff=+")
     assert "p=" in line
     assert "dz=" in line
+    assert "mde=" in line
     assert "Standard error:" not in short_res.output
 
     # --short --json: compact keys only
@@ -163,7 +164,9 @@ def test_cli_compare_short_and_long_verbosity_flags(tmp_path: Path) -> None:
         "mean_diff",
         "p_value",
         "cohens_dz",
+        "mde",
         "reason",
+        "warnings",
     }
     assert short_payload["verdict"] == "SHIP"
 
@@ -172,6 +175,7 @@ def test_cli_compare_short_and_long_verbosity_flags(tmp_path: Path) -> None:
     assert long_res.exit_code == 0
     assert "Verdict:          SHIP" in long_res.output
     assert "Standard error:" in long_res.output
+    assert "MDE:" in long_res.output
 
     long_json_res = runner.invoke(main, ["compare", "-i", str(csv_path), "--long", "--json"])
     assert long_json_res.exit_code == 0
@@ -277,3 +281,151 @@ def test_cli_evaluate_explain_text_json_and_error(tmp_path: Path, monkeypatch) -
     err_res = runner.invoke(main, ["evaluate", "-c", str(cfg_path), "--explain"])
     assert err_res.exit_code != 0
     assert "Missing required LLM configuration" in err_res.output
+
+
+def test_cli_evaluate_inconclusive_exits_three_with_slice_mde_and_warnings(tmp_path: Path) -> None:
+    csv_path = tmp_path / "inconclusive_slices.csv"
+    rows = ["champion_output,challenger_output,sku_id"]
+    # Overall clearly SHIPs, while slice_b is noisy/underpowered -> INCONCLUSIVE
+    for i in range(20):
+        rows.append(f"{0.50 + (i % 2) * 0.02},{0.85 + (i % 2) * 0.03},slice_a")
+    for i in range(6):
+        rows.append(f"{0.70 + (i % 2) * 0.20},{0.70 + ((i + 1) % 2) * 0.20},slice_b")
+    csv_path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+    cfg_path = tmp_path / "eval_inconclusive.yaml"
+    cfg_path.write_text(
+        "\n".join(
+            [
+                "source:",
+                "  backend: file",
+                f"  uri: {csv_path}",
+                "columns:",
+                "  champion_col: champion_output",
+                "  challenger_col: challenger_output",
+                "  slice_col: sku_id",
+                "  human_annotation_cols: [champion_output]",
+                "thresholds:",
+                "  alpha: 0.05",
+                "  min_n: 30",
+                "  non_inferiority_margin: 0.05",
+                "  seed: 42",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    runner = CliRunner()
+    short_res = runner.invoke(main, ["evaluate", "-c", str(cfg_path), "--short"])
+    assert short_res.exit_code == 3
+    assert "Verdict:    INCONCLUSIVE" in short_res.output
+    assert "slice=slice_b" in short_res.output
+    assert "MDE=" in short_res.output
+    assert "[INCONCLUSIVE]" in short_res.output
+    assert "Warning:" in short_res.output
+
+    long_res = runner.invoke(main, ["evaluate", "-c", str(cfg_path), "--long"])
+    assert long_res.exit_code == 3
+    assert "Final Verdict: INCONCLUSIVE" in long_res.output
+    assert "slice=slice_b" in long_res.output
+    assert "MDE=" in long_res.output
+    assert "Warning:" in long_res.output
+
+    json_res = runner.invoke(main, ["evaluate", "-c", str(cfg_path), "--short", "--json"])
+    assert json_res.exit_code == 3
+    payload = json.loads(json_res.output)
+    assert payload["verdict"] == "INCONCLUSIVE"
+    assert "mde" in payload["primary"]
+    assert "slice_details" in payload["slices"]
+    assert payload["warnings"]
+
+
+def test_cli_plan_power_explicit_sd_text_and_json() -> None:
+    runner = CliRunner()
+
+    text_res = runner.invoke(
+        main,
+        ["plan", "--power", "--target-mde", "0.05", "--n-slices", "10", "--sd", "0.45"],
+    )
+    assert text_res.exit_code == 0
+    assert (
+        "To detect a drop of 0.0500 across 10 slice(s) at 80% power "
+        "(alpha_eff=0.0050, sd=0.4500), you need ~" in text_res.output
+    )
+
+    json_res = runner.invoke(
+        main,
+        ["plan", "--power", "--target-mde", "0.05", "--n-slices", "10", "--sd", "0.45", "--json"],
+    )
+    assert json_res.exit_code == 0
+    payload = json.loads(json_res.output)
+    assert payload["target_mde"] == 0.05
+    assert payload["n_slices"] == 10
+    assert payload["sd"] == 0.45
+    assert payload["alpha_effective"] == 0.005
+    assert payload["target_power"] == 0.80
+    assert payload["required_n_per_slice"] > 0
+    assert payload["total_n"] == payload["required_n_per_slice"] * 10
+
+
+def test_cli_plan_power_with_config_pilot_sd_and_usage_errors(tmp_path: Path) -> None:
+    csv_path = tmp_path / "pilot.csv"
+    csv_path.write_text(
+        "\n".join(
+            [
+                "champion_output,challenger_output",
+                "0.70,0.75",
+                "0.60,0.72",
+                "0.80,0.78",
+                "0.65,0.70",
+                "0.75,0.85",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    cfg_path = tmp_path / "pilot.yaml"
+    cfg_path.write_text(
+        "\n".join(
+            [
+                "source:",
+                "  backend: file",
+                f"  uri: {csv_path}",
+                "columns:",
+                "  champion_col: champion_output",
+                "  challenger_col: challenger_output",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    runner = CliRunner()
+    res = runner.invoke(
+        main,
+        [
+            "plan",
+            "--power",
+            "--config",
+            str(cfg_path),
+            "--target-mde",
+            "0.05",
+            "--n-slices",
+            "2",
+            "--json",
+        ],
+    )
+    assert res.exit_code == 0
+    payload = json.loads(res.output)
+    assert payload["sd"] > 0
+    assert payload["required_n_per_slice"] >= 2
+    assert payload["total_n"] == payload["required_n_per_slice"] * 2
+
+    # Missing both --config and --power -> exit 2
+    no_args = runner.invoke(main, ["plan"])
+    assert no_args.exit_code == 2
+
+    # --power without --sd or --config -> exit 2
+    no_sd = runner.invoke(main, ["plan", "--power"])
+    assert no_sd.exit_code == 2

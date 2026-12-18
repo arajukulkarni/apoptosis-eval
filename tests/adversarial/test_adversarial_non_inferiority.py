@@ -30,26 +30,41 @@ from apoptosis.models import ComparisonConfig, GateVerdict
 
 class TestNonInferiorityDecisionBoundaries:
     def test_margin_zero_strict_inequality(self) -> None:
-        verdict_pos, _ = decide_non_inferiority_verdict(ci_lower=1e-6, margin=0.0)
+        verdict_pos, _ = decide_non_inferiority_verdict(
+            ci_lower=1e-6, ci_upper=0.1, margin=0.0
+        )
         assert verdict_pos is GateVerdict.SHIP
 
-        verdict_zero, _ = decide_non_inferiority_verdict(ci_lower=0.0, margin=0.0)
-        assert verdict_zero is GateVerdict.DO_NOT_SHIP
+        verdict_zero, _ = decide_non_inferiority_verdict(
+            ci_lower=0.0, ci_upper=0.1, margin=0.0
+        )
+        assert verdict_zero is GateVerdict.INCONCLUSIVE
 
-        verdict_neg, _ = decide_non_inferiority_verdict(ci_lower=-1e-6, margin=0.0)
+        verdict_neg_straddle, _ = decide_non_inferiority_verdict(
+            ci_lower=-1e-6, ci_upper=0.1, margin=0.0
+        )
+        assert verdict_neg_straddle is GateVerdict.INCONCLUSIVE
+
+        verdict_neg, _ = decide_non_inferiority_verdict(
+            ci_lower=-0.1, ci_upper=-1e-6, margin=0.0
+        )
         assert verdict_neg is GateVerdict.DO_NOT_SHIP
 
-    def test_ci_lower_exactly_minus_margin_fails(self) -> None:
-        verdict_eq, _ = decide_non_inferiority_verdict(ci_lower=-0.05, margin=0.05)
-        assert verdict_eq is GateVerdict.DO_NOT_SHIP
+    def test_ci_lower_exactly_minus_margin_is_inconclusive(self) -> None:
+        verdict_eq, _ = decide_non_inferiority_verdict(
+            ci_lower=-0.05, ci_upper=0.02, margin=0.05
+        )
+        assert verdict_eq is GateVerdict.INCONCLUSIVE
 
-        verdict_above, _ = decide_non_inferiority_verdict(ci_lower=-0.0499, margin=0.05)
+        verdict_above, _ = decide_non_inferiority_verdict(
+            ci_lower=-0.0499, ci_upper=0.02, margin=0.05
+        )
         assert verdict_above is GateVerdict.SHIP
 
     @pytest.mark.parametrize("bad_margin", [-1e-9, -0.05, -1.0])
     def test_negative_margin_raises(self, bad_margin: float) -> None:
         with pytest.raises(ValueError, match=">= 0.0"):
-            decide_non_inferiority_verdict(ci_lower=0.0, margin=bad_margin)
+            decide_non_inferiority_verdict(ci_lower=0.0, ci_upper=0.1, margin=bad_margin)
 
 
 # ---------------------------------------------------------------------------
@@ -73,11 +88,11 @@ class TestRunNonInferiorityTestEdgeCases:
         assert res_same.ci_lower == 0.0
         assert res_same.verdict is GateVerdict.SHIP
 
-        # Identical scores with margin == 0.0 -> fails (0.0 > -0.0 is False)
+        # Identical scores with margin == 0.0 -> CI=[0.0, 0.0] touches -0.0 -> INCONCLUSIVE
         res_same_zero_margin = run_non_inferiority_test(
             [0.8, 0.8, 0.8, 0.8], [0.8, 0.8, 0.8, 0.8], margin=0.0, config=cfg
         )
-        assert res_same_zero_margin.verdict is GateVerdict.DO_NOT_SHIP
+        assert res_same_zero_margin.verdict is GateVerdict.INCONCLUSIVE
 
         # Constant regression equal to -margin -> fails (strict >)
         res_exact_bound = run_non_inferiority_test(

@@ -16,17 +16,37 @@ from apoptosis import (
 
 
 def test_decide_non_inferiority_verdict_boundaries() -> None:
-    verdict, _ = decide_non_inferiority_verdict(ci_lower=-0.049, margin=0.05)
+    verdict, _ = decide_non_inferiority_verdict(
+        ci_lower=-0.049, ci_upper=0.05, margin=0.05, mde=0.04
+    )
     assert verdict is GateVerdict.SHIP
 
-    verdict_eq, _ = decide_non_inferiority_verdict(ci_lower=-0.05, margin=0.05)
-    assert verdict_eq is GateVerdict.DO_NOT_SHIP
+    # CI just touches -margin -> INCONCLUSIVE
+    verdict_eq, _ = decide_non_inferiority_verdict(
+        ci_lower=-0.05, ci_upper=0.02, margin=0.05, mde=0.04
+    )
+    assert verdict_eq is GateVerdict.INCONCLUSIVE
 
-    verdict_lt, _ = decide_non_inferiority_verdict(ci_lower=-0.06, margin=0.05)
+    # CI straddles -margin -> INCONCLUSIVE
+    verdict_straddle, _ = decide_non_inferiority_verdict(
+        ci_lower=-0.06, ci_upper=0.01, margin=0.05, mde=0.04
+    )
+    assert verdict_straddle is GateVerdict.INCONCLUSIVE
+
+    # CI upper < -margin -> DO_NOT_SHIP
+    verdict_lt, _ = decide_non_inferiority_verdict(
+        ci_lower=-0.09, ci_upper=-0.051, margin=0.05, mde=0.04
+    )
     assert verdict_lt is GateVerdict.DO_NOT_SHIP
 
+    # CI lower > -margin but mde > margin -> INCONCLUSIVE
+    verdict_underpowered, _ = decide_non_inferiority_verdict(
+        ci_lower=-0.02, ci_upper=0.04, margin=0.05, mde=0.08
+    )
+    assert verdict_underpowered is GateVerdict.INCONCLUSIVE
+
     with pytest.raises(ValueError, match="margin must be >= 0.0"):
-        decide_non_inferiority_verdict(ci_lower=0.0, margin=-0.01)
+        decide_non_inferiority_verdict(ci_lower=0.0, ci_upper=0.1, margin=-0.01)
 
 
 def test_run_non_inferiority_test_higher_is_better_pass_and_fail() -> None:

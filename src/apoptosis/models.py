@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from enum import Enum
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, Field
@@ -15,6 +16,7 @@ class GateVerdict(str, Enum):
 
     SHIP = "SHIP"
     DO_NOT_SHIP = "DO NOT SHIP"
+    INCONCLUSIVE = "INCONCLUSIVE"
 
 
 class ComparisonConfig(BaseModel):
@@ -43,6 +45,26 @@ class ComparisonConfig(BaseModel):
     seed: int | None = Field(
         default=None,
         description="Optional explicit RNG seed. If None, derived deterministically from data.",
+    )
+    power: float = Field(
+        default=0.80,
+        gt=0.0,
+        lt=1.0,
+        description="Target statistical power for MDE.",
+    )
+    min_n: int | None = Field(
+        default=30,
+        ge=2,
+        description="Minimum sample size before emitting a small-n fragility warning.",
+    )
+    min_slice_n: int = Field(
+        default=2,
+        ge=2,
+        description="Minimum sample size per slice.",
+    )
+    small_slice_policy: Literal["inconclusive", "merge_other", "warn_skip"] = Field(
+        default="inconclusive",
+        description="How to handle slices with n < min_slice_n.",
     )
 
     @classmethod
@@ -77,3 +99,5 @@ class ComparisonResult(BaseModel):
     significant: bool
     verdict: GateVerdict
     reason: str
+    mde: float = 0.0
+    warnings: list[str] = Field(default_factory=list)

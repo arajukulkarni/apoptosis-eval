@@ -28,7 +28,41 @@ Run the full unit + adversarial suite, linter, and type checker:
 
 ## 2. CLI Commands for Implemented Capabilities
 
-> **Tip (`--short` / `--long`):** Both `apoptosis compare` and `apoptosis evaluate` support `--short` (key results only, works with or without `--json`) and `--long` (full detailed output, default). Passing both `--short` and `--long` raises a usage error.
+### CLI Exit Codes
+
+| Exit Code | Meaning |
+|---:|---|
+| `0` | **`SHIP`** — all release gates passed |
+| `1` | **`DO NOT SHIP`** — regression, inferiority, or quality/agreement gate failed |
+| `2` | **Usage / Config Error** — invalid CLI flags or configuration (Click `UsageError`) |
+| `3` | **`INCONCLUSIVE`** — insufficient sample size / power (`MDE > margin` or small slice) to certify |
+
+### Sample-Size & Power Planning (`apoptosis plan --power`)
+
+```bash
+# Compute required sample size per slice and total N from an explicit SD
+uv run apoptosis plan --power --target-mde 0.05 --n-slices 10 --sd 0.45
+uv run apoptosis plan --power --target-mde 0.05 --n-slices 10 --sd 0.45 --json
+
+# Estimate pilot SD from an EvaluationConfig dataset
+uv run apoptosis plan --power --config evaluation_config.yaml --target-mde 0.05 --n-slices 4
+```
+
+### `INCONCLUSIVE` & `small_slice_policy` Examples (Scenario 15 / 16)
+
+```bash
+# Override small_slice_policy / min_slice_n in evaluation_config.yaml:
+#   hyperparameters:
+#     min_slice_n: 10
+#     small_slice_policy: inconclusive   # or: merge_other | warn_skip
+#     min_n: 30
+#     power: 0.80
+# Run evaluation (returns exit code 3 when verdict is INCONCLUSIVE):
+uv run apoptosis evaluate --config evaluation_config.yaml --short
+uv run apoptosis evaluate --config evaluation_config.yaml --long --json
+```
+
+> **Tip (`--short` / `--long`):** Both `apoptosis compare` and `apoptosis evaluate` support `--short` (key results only, works with or without `--json`) and `--long` (full detailed output, default). Passing both `--short` and `--long` raises a usage error (exit `2`).
 >
 > **Tip (`--explain` & `.env`):** Both `apoptosis compare` and `apoptosis evaluate` also support `--explain` (works with `--short`, `--long`, and `--json`) to append a plain-English LLM explanation and print the actual model used (`Explanation (<model>):` in text, `"explanation_model"` in JSON). Copy `.env.example` to `.env` and set `LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL` (or export them in your environment).
 

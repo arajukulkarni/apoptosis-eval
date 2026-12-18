@@ -1,6 +1,6 @@
 # `apoptosis` Documentation
 
-`apoptosis` is a statistical release-gating engine that turns Champion vs. Challenger (and 1-model cold-start) evaluation data into deterministic **SHIP** or **DO NOT SHIP** verdicts.
+`apoptosis` is a statistical release-gating engine that turns Champion vs. Challenger (and 1-model cold-start) evaluation data into deterministic **SHIP**, **DO NOT SHIP**, or **INCONCLUSIVE** verdicts.
 
 ## Architecture (3-Layer Separation)
 
@@ -10,13 +10,14 @@
    - Holm-Bonferroni family-wise error rate correction (`multiple_testing.py`)
    - Inter-rater agreement: Cohen's $\kappa$, Fleiss' $\kappa$, Krippendorff's $\alpha$, outlier detection & consensus (`agreement.py`)
    - Unpaired two-sample bootstrap CI & permutation $p$-values (`unpaired.py`)
-2. **`apoptosis.checks`** — Modular release-gate tests that compose `stats` primitives into `GateVerdict` decisions:
+   - Statistical power, Minimum Detectable Effect (MDE), and sample-size planning (`power.py`)
+2. **`apoptosis.checks`** — Modular release-gate tests that compose `stats` primitives into `GateVerdict` decisions (`SHIP`, `DO NOT SHIP`, `INCONCLUSIVE`):
    - Superiority & cold-start verdicts (`decision.py`, `paired.py`)
    - Multi-human panel reliability & consensus gating (`human_panel.py`)
    - Unpaired shadow-traffic comparisons (`unpaired.py`)
-   - Multi-slice regression checks with Holm-Bonferroni (`slices.py`)
-   - Multi-dimensional non-inferiority safeguard checks (`non_inferiority.py`)
-3. **`apoptosis.evaluation` & `apoptosis.cli`** — Config-driven orchestrator (`runner.py`, `scoring.py`) and CLI (`apoptosis compare`, `apoptosis plan`, `apoptosis evaluate`). Both `compare` and `evaluate` support `--short` (key results only) and `--long` (default full output) for plain-text and `--json` output, as well as `--explain` (backed by `src/apoptosis/result_explainer/`), which appends a plain-English LLM explanation and prints the actual model used (`Explanation (<model>):` in text output, `"explanation_model"` in `--json` output).
+   - Multi-slice regression & non-inferiority checks with Holm-Bonferroni, per-slice MDE, and `small_slice_policy` (`inconclusive`, `merge_other`, `warn_skip`) (`slices.py`)
+   - Multi-dimensional non-inferiority safeguard checks with `INCONCLUSIVE` when underpowered (`non_inferiority.py`)
+3. **`apoptosis.evaluation` & `apoptosis.cli`** — Config-driven orchestrator (`runner.py`, `scoring.py`) and CLI (`apoptosis compare`, `apoptosis plan` including `apoptosis plan --power`, `apoptosis evaluate`). Exit codes: `0` (`SHIP`), `1` (`DO NOT SHIP`), `2` (usage/config error), `3` (`INCONCLUSIVE`). Reports include `mde` and `min_n` fragility warnings (`n < min_n`). Both `compare` and `evaluate` support `--short` (key results only) and `--long` (default full output) for plain-text and `--json` output, as well as `--explain` (backed by `src/apoptosis/result_explainer/`), which appends a plain-English LLM explanation and prints the actual model used (`Explanation (<model>):` in text output, `"explanation_model"` in `--json` output).
 
 ## What `Topology` Means
 

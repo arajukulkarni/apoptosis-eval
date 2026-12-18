@@ -10,7 +10,13 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from apoptosis.capabilities import GraderType, ResolvedPlan, Topology
-from apoptosis.checks import NonInferiorityReport, SafeguardResult, SliceComparison, SliceReport
+from apoptosis.checks import (
+    NonInferiorityReport,
+    SafeguardResult,
+    SliceComparison,
+    SliceReport,
+    UnpairedComparisonResult,
+)
 from apoptosis.evaluation import EvaluationReport
 from apoptosis.models import ComparisonResult, GateVerdict
 from apoptosis.result_explainer import (
@@ -170,6 +176,99 @@ def test_build_explanation_prompt_evaluation_report_with_safeguards_and_slices()
     assert "latency_ms: mean_diff=-12.0000, ci_lower=-14.2000, margin=5.0000" in prompt
     assert "Regressed Slices: ['emea']" in prompt
     assert "emea: mean_diff=-0.1000, adjusted_p_value=0.0120" in prompt
+
+
+def test_build_explanation_prompt_inconclusive_with_mde_warnings_and_unpaired() -> None:
+    overall = _sample_comparison_result(GateVerdict.SHIP).model_copy(
+        update={"mde": 0.12, "warnings": ["Sample size n=12 < min_n=30"]}
+    )
+    slice_res = _sample_comparison_result(GateVerdict.INCONCLUSIVE).model_copy(
+        update={"mde": 0.25, "mean_diff": 0.01}
+    )
+    report = EvaluationReport(
+        plan=ResolvedPlan(
+            topology=Topology.TWO_MODEL_UNPAIRED,
+            graders=[GraderType.SINGLE_HUMAN],
+            scenario_ids=[15, 16, 19],
+            enabled_checks=["unpaired_bootstrap_test"],
+        ),
+        overall=overall,
+        unpaired=UnpairedComparisonResult(
+            metric_name="exact_match",
+            n_champion=20,
+            n_challenger=20,
+            champion_mean=0.70,
+            challenger_mean=0.74,
+            mean_diff=0.04,
+            standard_error=0.05,
+            ci_lower=-0.06,
+            ci_upper=0.14,
+            confidence_level=0.95,
+            p_value=0.42,
+            cohens_d=0.18,
+            significant=False,
+            verdict=GateVerdict.DO_NOT_SHIP,
+            reason="Not significant.",
+            mde=0.15,
+            warnings=["Unpaired n=20 < min_n=30"],
+        ),
+        slices=SliceReport(
+            slices=[
+                SliceComparison(
+                    slice_name="emea",
+                    result=slice_res,
+                    adjusted_p_value=0.40,
+                    regressed=False,
+                    mde=0.25,
+                    verdict=GateVerdict.INCONCLUSIVE,
+                    note="mde=0.2500 > margin=0.0500",
+                )
+            ],
+            regressed_slices=[],
+            inconclusive_slices=["emea"],
+            verdict=GateVerdict.INCONCLUSIVE,
+            reason="Inconclusive slices: ['emea'].",
+        ),
+        safeguards=NonInferiorityReport(
+            safeguards=[
+                SafeguardResult(
+                    name="latency_ms",
+                    margin=5.0,
+                    higher_is_better=False,
+                    n=12,
+                    champion_mean=100.0,
+                    challenger_mean=101.0,
+                    mean_diff=-1.0,
+                    std_diff=6.0,
+                    standard_error=1.7,
+                    ci_lower=-4.5,
+                    ci_upper=2.5,
+                    confidence_level=0.95,
+                    mde=6.2,
+                    verdict=GateVerdict.INCONCLUSIVE,
+                    reason="Not enough data to certify non-inferiority.",
+                )
+            ],
+            failed_safeguards=[],
+            inconclusive_safeguards=["latency_ms"],
+            verdict=GateVerdict.INCONCLUSIVE,
+            reason="Inconclusive safeguards: ['latency_ms'].",
+        ),
+        verdict=GateVerdict.INCONCLUSIVE,
+        reason="Insufficient power to certify non-inferiority.",
+        unsupported_scenarios=[],
+        warnings=["Sample size n=12 < min_n=30"],
+    )
+
+    prompt = build_explanation_prompt(report)
+    assert "Verdict: INCONCLUSIVE" in prompt
+    assert "not enough data / MDE exceeds margin" in prompt
+    assert "mde: 0.120000" in prompt
+    assert "Unpaired Metrics:" in prompt
+    assert "mde: 0.150000" in prompt
+    assert "Inconclusive Safeguards: ['latency_ms']" in prompt
+    assert "Inconclusive Slices: ['emea']" in prompt
+    assert "Sample size n=12 < min_n=30" in prompt
 
 
 def test_explain_result_calls_urlopen_with_expected_request() -> None:

@@ -6,30 +6,39 @@ from collections.abc import Sequence
 
 import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from apoptosis.config import SafeguardConfig
 from apoptosis.models import ComparisonConfig, GateVerdict
 from apoptosis.stats.bootstrap import compute_paired_bootstrap_stats
+from apoptosis.stats.power import compute_mde_from_se
 
 
 def decide_non_inferiority_verdict(
     *,
     ci_lower: float,
+    ci_upper: float,
     margin: float,
+    mde: float = 0.0,
 ) -> tuple[GateVerdict, str]:
-    """Return SHIP iff ci_lower > -margin, else DO_NOT_SHIP."""
+    """Apply 3-way non-inferiority decision rule against -margin."""
     if margin < 0.0:
         raise ValueError(f"Non-inferiority margin must be >= 0.0, got {margin}.")
     threshold = -margin
-    if ci_lower > threshold:
+    if ci_upper < threshold:
+        return (
+            GateVerdict.DO_NOT_SHIP,
+            f"Non-inferiority failed (CI upper={ci_upper:+.4f} < {threshold:+.4f}).",
+        )
+    if ci_lower > threshold and (margin == 0.0 or mde <= margin):
         return (
             GateVerdict.SHIP,
             f"Non-inferiority passed (CI lower={ci_lower:+.4f} > {threshold:+.4f}).",
         )
     return (
-        GateVerdict.DO_NOT_SHIP,
-        f"Non-inferiority failed (CI lower={ci_lower:+.4f} <= {threshold:+.4f}).",
+        GateVerdict.INCONCLUSIVE,
+        "Not enough data to certify non-inferiority "
+        f"(CI=[{ci_lower:+.4f}, {ci_upper:+.4f}], threshold={threshold:+.4f}, mde={mde:.4f}).",
     )
 
 
@@ -48,6 +57,7 @@ class SafeguardResult(BaseModel):
     ci_lower: float
     ci_upper: float
     confidence_level: float
+    mde: float = 0.0
     verdict: GateVerdict
     reason: str
 
@@ -57,6 +67,7 @@ class NonInferiorityReport(BaseModel):
 
     safeguards: list[SafeguardResult]
     failed_safeguards: list[str]
+    inconclusive_safeguards: list[str] = Field(default_factory=list)
     verdict: GateVerdict
     reason: str
 
@@ -108,8 +119,17 @@ class NonInferiorityChecker:
             higher_is_better=higher_is_better,
             seed=self.cfg.seed,
         )
+        mde = compute_mde_from_se(
+            stats.standard_error,
+            alpha=self.cfg.alpha,
+            power=self.cfg.power,
+            n_tests=1,
+        )
         verdict, reason = decide_non_inferiority_verdict(
-            ci_lower=stats.ci_lower, margin=resolved_margin
+            ci_lower=stats.ci_lower,
+            ci_upper=stats.ci_upper,
+            margin=resolved_margin,
+            mde=mde,
         )
         return SafeguardResult(
             name=name,
@@ -124,6 +144,7 @@ class NonInferiorityChecker:
             ci_lower=stats.ci_lower,
             ci_upper=stats.ci_upper,
             confidence_level=stats.confidence_level,
+            mde=mde,
             verdict=verdict,
             reason=reason,
         )
@@ -139,6 +160,7 @@ class NonInferiorityChecker:
 
         results: list[SafeguardResult] = []
         failed: list[str] = []
+        inconclusive: list[str] = []
         for sg in safeguards:
             res = self.check_single(
                 df[sg.champion_col].to_numpy(),
@@ -150,17 +172,29 @@ class NonInferiorityChecker:
             results.append(res)
             if res.verdict is GateVerdict.DO_NOT_SHIP:
                 failed.append(res.name)
+            elif res.verdict is GateVerdict.INCONCLUSIVE:
+                inconclusive.append(res.name)
 
         if failed:
             return NonInferiorityReport(
                 safeguards=results,
                 failed_safeguards=failed,
+                inconclusive_safeguards=inconclusive,
                 verdict=GateVerdict.DO_NOT_SHIP,
                 reason=f"Non-inferiority failed for safeguard(s): {failed}.",
+            )
+        if inconclusive:
+            return NonInferiorityReport(
+                safeguards=results,
+                failed_safeguards=[],
+                inconclusive_safeguards=inconclusive,
+                verdict=GateVerdict.INCONCLUSIVE,
+                reason=f"Non-inferiority inconclusive for safeguard(s): {inconclusive}.",
             )
         return NonInferiorityReport(
             safeguards=results,
             failed_safeguards=[],
+            inconclusive_safeguards=[],
             verdict=GateVerdict.SHIP,
             reason=f"All {len(results)} safeguard(s) passed non-inferiority.",
         )

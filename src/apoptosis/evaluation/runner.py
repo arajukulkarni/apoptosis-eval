@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import pandas as pd  # type: ignore[import-untyped]
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from apoptosis.capabilities import ResolvedPlan, Topology, resolve_capabilities
 from apoptosis.checks.human_panel import HumanPanelReport, run_human_panel_check
@@ -31,6 +31,7 @@ class EvaluationReport(BaseModel):
     verdict: GateVerdict
     reason: str
     unsupported_scenarios: list[int]
+    warnings: list[str] = Field(default_factory=list)
 
 
 class EvaluationRunner:
@@ -82,6 +83,7 @@ class EvaluationRunner:
                 champ_scores,
                 chal_scores,
                 config=self.cfg.thresholds,
+                margin=self.cfg.thresholds.non_inferiority_margin,
             )
         return None
 
@@ -173,18 +175,23 @@ class EvaluationRunner:
         slices: SliceReport | None,
         safeguards: NonInferiorityReport | None,
     ) -> tuple[GateVerdict, str]:
-        """Combine gate verdicts and reasons across all executed checks."""
-        final_verdict = primary.verdict
-        reason_parts: list[str] = []
-        if human_panel is not None and human_panel.verdict is GateVerdict.DO_NOT_SHIP:
+        """Combine gate verdicts with strict precedence: DO_NOT_SHIP > INCONCLUSIVE > SHIP."""
+        checks = [c for c in (human_panel, primary, slices, safeguards) if c is not None]
+        verdicts = [c.verdict for c in checks]
+        if GateVerdict.DO_NOT_SHIP in verdicts:
             final_verdict = GateVerdict.DO_NOT_SHIP
+        elif GateVerdict.INCONCLUSIVE in verdicts:
+            final_verdict = GateVerdict.INCONCLUSIVE
+        else:
+            final_verdict = GateVerdict.SHIP
+
+        reason_parts: list[str] = []
+        if human_panel is not None and human_panel.verdict is not GateVerdict.SHIP:
             reason_parts.append(human_panel.reason)
         reason_parts.append(primary.reason)
-        if slices is not None and slices.verdict is GateVerdict.DO_NOT_SHIP:
-            final_verdict = GateVerdict.DO_NOT_SHIP
+        if slices is not None and slices.verdict is not GateVerdict.SHIP:
             reason_parts.append(slices.reason)
-        if safeguards is not None and safeguards.verdict is GateVerdict.DO_NOT_SHIP:
-            final_verdict = GateVerdict.DO_NOT_SHIP
+        if safeguards is not None and safeguards.verdict is not GateVerdict.SHIP:
             reason_parts.append(safeguards.reason)
         return final_verdict, " ".join(reason_parts)
 
@@ -233,6 +240,7 @@ class EvaluationRunner:
                     f"{plan.scenario_ids}."
                 ),
                 unsupported_scenarios=unsupported,
+                warnings=list(plan.warnings),
             )
 
         safeguard_report = self._evaluate_safeguards(df, plan)
@@ -242,6 +250,11 @@ class EvaluationRunner:
             slices=slice_report,
             safeguards=safeguard_report,
         )
+        warnings: list[str] = [
+            *plan.warnings,
+            *primary.warnings,
+            *(slice_report.warnings if slice_report is not None else []),
+        ]
         return EvaluationReport(
             plan=plan,
             human_panel=human_panel_report,
@@ -252,6 +265,7 @@ class EvaluationRunner:
             verdict=final_verdict,
             reason=reason,
             unsupported_scenarios=unsupported,
+            warnings=warnings,
         )
 
 

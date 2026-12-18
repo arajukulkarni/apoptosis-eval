@@ -1,6 +1,6 @@
 # apoptosis
 
-**apoptosis** is a capability-driven automated release-gating engine (**`SHIP`** vs. **`DO NOT SHIP`**) for machine learning models, AI agents, and LLM pipelines.
+**apoptosis** is a capability-driven automated release-gating engine (**`SHIP`** vs. **`DO NOT SHIP`** vs. **`INCONCLUSIVE`**) for machine learning models, AI agents, and LLM pipelines.
 
 Instead of leaving deployment decisions to gut instinct or static accuracy averages that hide catastrophic edge cases, `apoptosis` sits inside your CI/CD pipeline (GitHub Actions, GitLab CI, Databricks workflows) and composes orthogonal evaluation capabilities along four axes (see [capability_matrix.md](knowledge_base/capabilities/capability_matrix.md)):
 
@@ -32,6 +32,15 @@ All 8 implemented scenarios are executable end-to-end via `apoptosis evaluate` /
    - Combines statistical primitives with `ComparisonConfig` thresholds to produce `ComparisonResult` / `SliceReport` and `GateVerdict` (`SHIP` vs. `DO NOT SHIP`) for paired comparisons, multi-human panel reliability checks (`run_human_panel_check()`, used in Scenarios 2 & 4 and also callable standalone for 0-model human-panel audits), cold-start target checks, unpaired shadow-traffic comparisons, non-inferiority safeguards, and multi-slice regression checks.
 3. **`apoptosis.evaluation` — Capability-Driven Orchestration**
    - Resolves `EvaluationConfig` + data sources (`csv`, `json`, `jsonl`, `parquet`, `mlflow://`, `opik://`) via `apoptosis.capabilities` into an executable plan (`summarize_plan`, `evaluate_from_config`).
+
+---
+
+## 0.2.0 Release Notes & Breaking Changes
+
+- **`INCONCLUSIVE` Verdict & Exit Code `3`:** Underpowered non-inferiority safeguards and slices (or small slices under `small_slice_policy: inconclusive`) now return `GateVerdict.INCONCLUSIVE` instead of collapsing into `SHIP` or `DO NOT SHIP`. The CLI maps `SHIP -> 0`, `DO NOT SHIP -> 1`, `INCONCLUSIVE -> 3` (with `2` reserved for Click usage/config errors).
+- **Slice Non-Inferiority Default (Scenario 16):** Each slice is now checked for both Holm-Bonferroni regression and non-inferiority against `-non_inferiority_margin` (default `0.05`), with per-slice MDE and `small_slice_policy` (`inconclusive` | `merge_other` | `warn_skip`) governed by `min_slice_n`.
+- **MDE Reporting & Small-`n` Warnings:** All comparison results, safeguards, and slice reports include `mde` (Minimum Detectable Effect at configured `power`, default `0.80`) and emit `warnings` when `n < min_n` (default `30`).
+- **Power & Sample-Size Planning (`apoptosis plan --power`):** Estimate required sample size per slice and total `N` from `--target-mde`, `--n-slices`, `--sd` (or pilot data via `--config`), `--alpha`, and `--target-power`.
 
 ---
 
@@ -68,14 +77,15 @@ uv run apoptosis compare \
 ```
 
 #### `apoptosis plan`
-Inspect an `EvaluationConfig` YAML/JSON file and data source to preview resolved capabilities, scenarios, and checks:
+Inspect an `EvaluationConfig` YAML/JSON file and data source to preview resolved capabilities, scenarios, and checks, or run `--power` for statistical sample-size planning:
 
 ```bash
 uv run apoptosis plan --config evaluation_config.yaml
+uv run apoptosis plan --power --target-mde 0.05 --n-slices 10 --sd 0.45
 ```
 
 #### `apoptosis evaluate`
-Load evaluation records from a configured source (local file, `mlflow://`, or `opik://`), run the resolved checks, and output the release verdict (`0` for **`SHIP`**, `1` for **`DO NOT SHIP`**). Supports `--short` (key results only) and `--long` (default full output) for both text and `--json`, plus `--explain` for a plain-English LLM summary (printing the actual model used):
+Load evaluation records from a configured source (local file, `mlflow://`, or `opik://`), run the resolved checks, and output the release verdict (`0` for **`SHIP`**, `1` for **`DO NOT SHIP`**, `3` for **`INCONCLUSIVE`**). Supports `--short` (key results only) and `--long` (default full output) for both text and `--json`, plus `--explain` for a plain-English LLM summary (printing the actual model used):
 
 ```bash
 # Full output (default, equivalent to --long)

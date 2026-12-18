@@ -11,6 +11,7 @@ import pandas as pd  # type: ignore[import-untyped]
 from apoptosis.checks.decision import decide_superiority_verdict
 from apoptosis.models import ComparisonConfig, ComparisonResult
 from apoptosis.stats.bootstrap import compute_paired_bootstrap_stats
+from apoptosis.stats.power import compute_mde_from_se
 
 _PAIRWISE_PREFERENCE_MAP: dict[str, tuple[float, float]] = {
     "challenger": (0.0, 1.0),
@@ -70,6 +71,17 @@ def run_paired_comparison_test(
         significant=significant,
         cfg=cfg,
     )
+    mde = compute_mde_from_se(
+        stats.standard_error,
+        alpha=cfg.alpha,
+        power=cfg.power,
+        n_tests=1,
+    )
+    warnings: list[str] = []
+    if cfg.min_n is not None and stats.n < cfg.min_n:
+        warnings.append(
+            f"Small sample size (n={stats.n} < min_n={cfg.min_n}): result may be fragile."
+        )
     return ComparisonResult(
         metric_name=cfg.metric_name,
         n=stats.n,
@@ -86,6 +98,8 @@ def run_paired_comparison_test(
         significant=significant,
         verdict=verdict,
         reason=reason,
+        mde=mde,
+        warnings=warnings,
     )
 
 

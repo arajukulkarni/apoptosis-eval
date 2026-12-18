@@ -5,10 +5,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 import numpy as np
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from apoptosis.checks.decision import decide_superiority_verdict
 from apoptosis.models import ComparisonConfig, GateVerdict
+from apoptosis.stats.power import compute_mde_from_se
 from apoptosis.stats.unpaired import compute_unpaired_bootstrap_stats
 
 
@@ -30,6 +31,8 @@ class UnpairedComparisonResult(BaseModel):
     significant: bool
     verdict: GateVerdict
     reason: str
+    mde: float = 0.0
+    warnings: list[str] = Field(default_factory=list)
 
 
 def run_unpaired_comparison_test(
@@ -55,6 +58,18 @@ def run_unpaired_comparison_test(
         significant=significant,
         cfg=cfg,
     )
+    mde = compute_mde_from_se(
+        stats.standard_error,
+        alpha=cfg.alpha,
+        power=cfg.power,
+        n_tests=1,
+    )
+    warnings: list[str] = []
+    min_obs = min(stats.n_champion, stats.n_challenger)
+    if cfg.min_n is not None and min_obs < cfg.min_n:
+        warnings.append(
+            f"Small sample size (n={min_obs} < min_n={cfg.min_n}): result may be fragile."
+        )
     return UnpairedComparisonResult(
         metric_name=cfg.metric_name,
         n_champion=stats.n_champion,
@@ -71,4 +86,6 @@ def run_unpaired_comparison_test(
         significant=significant,
         verdict=verdict,
         reason=reason,
+        mde=mde,
+        warnings=warnings,
     )

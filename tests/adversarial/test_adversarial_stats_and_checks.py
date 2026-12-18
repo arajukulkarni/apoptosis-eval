@@ -177,22 +177,39 @@ class TestHolmBonferroniEdgeCases:
 
 
 class TestSliceRegressionEdgeCases:
-    def test_single_item_slices_are_skipped_when_valid_slices_exist(self) -> None:
+    def test_single_item_slices_policy_inconclusive_and_warn_skip(self) -> None:
         labels = ["singleton_a", "valid", "valid", "valid", "singleton_b"]
         champ = [0.5, 0.8, 0.9, 0.85, 0.5]
         chal = [0.1, 0.82, 0.92, 0.87, 0.1]
-        cfg = ComparisonConfig(n_bootstrap=200, seed=7)
 
-        report = evaluate_slices(labels, champ, chal, config=cfg)
-        assert [s.slice_name for s in report.slices] == ["valid"]
-        assert report.verdict is GateVerdict.SHIP
+        # Default policy="inconclusive": small slices are NOT silently dropped
+        cfg_inc = ComparisonConfig(n_bootstrap=200, seed=7)
+        report_inc = evaluate_slices(labels, champ, chal, config=cfg_inc)
+        assert [s.slice_name for s in report_inc.slices] == ["valid"]
+        assert report_inc.inconclusive_slices == ["singleton_a", "singleton_b"]
+        assert report_inc.verdict is GateVerdict.INCONCLUSIVE
 
-    def test_all_single_item_slices_raises(self) -> None:
+        # Policy="warn_skip": small slices are skipped with visible warning
+        cfg_skip = ComparisonConfig(n_bootstrap=200, seed=7, small_slice_policy="warn_skip")
+        report_skip = evaluate_slices(labels, champ, chal, config=cfg_skip)
+        assert [s.slice_name for s in report_skip.slices] == ["valid"]
+        assert report_skip.skipped_slices == ["singleton_a", "singleton_b"]
+        assert report_skip.warnings
+        assert report_skip.verdict is GateVerdict.SHIP
+
+    def test_all_single_item_slices_behavior(self) -> None:
         labels = ["s1", "s2", "s3"]
         champ = [0.5, 0.6, 0.7]
         chal = [0.4, 0.5, 0.6]
+        # Default policy="inconclusive" returns INCONCLUSIVE
+        report = run_slice_regression_test(labels, champ, chal)
+        assert report.verdict is GateVerdict.INCONCLUSIVE
+        assert report.inconclusive_slices == ["s1", "s2", "s3"]
+
+        # Policy="warn_skip" raises when no slices meet min_slice_n
+        cfg_skip = ComparisonConfig(small_slice_policy="warn_skip")
         with pytest.raises(ValueError, match="at least 2 paired observations"):
-            run_slice_regression_test(labels, champ, chal)
+            run_slice_regression_test(labels, champ, chal, config=cfg_skip)
 
     def test_higher_is_better_false_detects_latency_regression(self) -> None:
         # Lower latency is better: Challenger is much slower in slice_b -> regression!

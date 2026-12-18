@@ -2,6 +2,12 @@
 
 This guide documents all scenarios currently executable end-to-end via `apoptosis.evaluation.runner.evaluate_from_config` and the `apoptosis` CLI.
 
+> **0.2.0 Verdicts, MDE & Power Planning:**
+> - **Exit codes:** `0` = `SHIP`, `1` = `DO NOT SHIP`, `2` = usage/config error, `3` = `INCONCLUSIVE`.
+> - **MDE & `min_n` warnings:** All comparison results include Minimum Detectable Effect (`mde`, computed at `hyperparameters.power`, default `0.80`) and emit a `min_n` fragility warning whenever `n < min_n` (default `30`).
+> - **`INCONCLUSIVE` & `small_slice_policy`:** Non-inferiority safeguards (Scenario 15) and slice checks (Scenario 16) return `INCONCLUSIVE` (exit `3`) when data is insufficient to certify non-inferiority (`mde > margin` or CI straddling `-margin`). Scenario 16 supports `min_slice_n` and `small_slice_policy` (`inconclusive`, `merge_other`, `warn_skip`).
+> - **Sample-size planning:** Use `apoptosis plan --power --target-mde 0.05 --n-slices 10 --sd 0.45` (or `--config evaluation_config.yaml` to estimate pilot SD) before running an evaluation.
+
 ---
 
 ## Scenario 1: Single Human + Champion + Challenger (`2-model-paired`)

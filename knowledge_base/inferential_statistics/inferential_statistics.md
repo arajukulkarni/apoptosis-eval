@@ -291,7 +291,35 @@ Thus, a 3v3 unpaired test can **never** reach significance at $\alpha = 0.05$ (a
 
 ---
 
-## 12. Engineering & Rust-Readiness Checklist
+## 12. Statistical Power, MDE & Sample-Size Planning
+
+### Theory
+Statistical power ($1 - \beta$) is the probability of rejecting $H_0$ when a true effect of magnitude $\Delta$ exists. Under a two-sided normal approximation with $K$ simultaneous tests (e.g., $K$ slices under Holm-Bonferroni step-1 correction), the effective significance level is:
+$$\alpha_{\text{eff}} = \frac{\alpha}{K}$$
+
+1. **Minimum Detectable Effect (MDE) from Standard Error $\text{SE}$:**
+   $$\text{MDE} = \left(z_{1 - \alpha_{\text{eff}} / 2} + z_{1 - \beta}\right) \cdot \text{SE}$$
+   For paired observations of size $n$ with difference standard deviation $s_d$, $\text{SE} = s_d / \sqrt{n}$, so:
+   $$\text{MDE}(n, s_d) = \left(z_{1 - \alpha_{\text{eff}} / 2} + z_{1 - \beta}\right) \cdot \frac{s_d}{\sqrt{n}}$$
+2. **Achieved Power for Target Effect $\Delta$:**
+   $$1 - \beta = 1 - \Phi\!\left(z_{1 - \alpha_{\text{eff}} / 2} - \frac{|\Delta|}{\text{SE}}\right) + \Phi\!\left(-z_{1 - \alpha_{\text{eff}} / 2} - \frac{|\Delta|}{\text{SE}}\right)$$
+3. **Required Sample Size per Test ($n \ge 2$) for Target $\text{MDE}$:**
+   $$n = \left\lceil \left(\frac{\left(z_{1 - \alpha_{\text{eff}} / 2} + z_{1 - \beta}\right) \cdot s_d}{\text{MDE}_{\text{target}}}\right)^2 \right\rceil$$
+
+### Worked Example ($n = 40$ per slice, $K = 10$ slices, $s_d = 0.45$, $\alpha = 0.05$, $1 - \beta = 0.80$)
+Suppose we evaluate $K = 10$ slices simultaneously with $n = 40$ paired items per slice and $s_d = 0.45$:
+1. **Effective $\alpha$:** $\alpha_{\text{eff}} = \frac{0.05}{10} = 0.005$.
+2. **Critical $z$-scores:** $z_{1 - 0.005/2} = z_{0.9975} \approx 2.8070$, and $z_{0.80} \approx 0.8416$.
+3. **Standard Error:** $\text{SE} = \frac{0.45}{\sqrt{40}} \approx 0.07115$.
+4. **MDE:**
+   $$\text{MDE} = (2.8070 + 0.8416) \times 0.07115 \approx 3.6487 \times 0.07115 \approx 0.2596 \approx 0.25$$
+   With $n = 40$ across $10$ slices, the test can only reliably detect drops of $\sim 0.25$ ($25$ percentage points) or larger. Any non-inferiority margin $\Delta = 0.05$ is far smaller than $\text{MDE} \approx 0.25$, so an inconclusive CI yields **`INCONCLUSIVE`** (exit `3`) rather than a false **`SHIP`**.
+5. **Required $n$ for $\text{MDE}_{\text{target}} = 0.05$:**
+   $$n = \left\lceil \left(\frac{3.6487 \times 0.45}{0.05}\right)^2 \right\rceil = \lceil 32.8379^2 \rceil = 1{,}079 \text{ items per slice } (10{,}790 \text{ total})$$
+
+---
+
+## 13. Engineering & Rust-Readiness Checklist
 
 Per [AGENTS.md](../../AGENTS.md), core functions in `src/apoptosis/stats/` must be:
 - **Pure functions:** Typed arrays + explicit `seed` / `rng`; no global state or I/O.

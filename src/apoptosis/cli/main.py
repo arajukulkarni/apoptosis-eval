@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import click
+import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
 
 from apoptosis.checks.paired import run_human_annotation_test as compare_with_human_annotations
@@ -13,8 +14,20 @@ from apoptosis.checks.paired import run_paired_comparison_test as compare_paired
 from apoptosis.checks.unpaired import UnpairedComparisonResult
 from apoptosis.config import EvaluationConfig
 from apoptosis.evaluation import EvaluationReport, evaluate_from_config, summarize_plan
+from apoptosis.evaluation.scoring import score_model_column, score_pairwise_human
+from apoptosis.loaders import load_dataframe
 from apoptosis.models import ComparisonConfig, ComparisonResult, GateVerdict
 from apoptosis.result_explainer import explain_result_with_model
+from apoptosis.stats.power import compute_required_sample_size
+
+
+def _exit_code_for_verdict(verdict: GateVerdict) -> int:
+    """Map GateVerdict to CLI exit code (SHIP=0, DO_NOT_SHIP=1, INCONCLUSIVE=3)."""
+    if verdict is GateVerdict.SHIP:
+        return 0
+    if verdict is GateVerdict.INCONCLUSIVE:
+        return 3
+    return 1
 
 
 def _load_dataframe(path: Path) -> pd.DataFrame:
@@ -51,7 +64,10 @@ class ReportFormatter:
             f"{ci_pct}% CI:           [{res.ci_lower:.6f}, {res.ci_upper:.6f}]",
             f"p-value:          {res.p_value:.6f}",
             f"Cohen's dz:       {res.cohens_dz:.6f}",
+            f"MDE:              {res.mde:.6f}",
         ]
+        for warning in res.warnings:
+            lines.append(f"Warning:          {warning}")
         return "\n".join(lines)
 
     @staticmethod
@@ -70,29 +86,40 @@ class ReportFormatter:
             f"{ci_pct}% CI:           [{res.ci_lower:.6f}, {res.ci_upper:.6f}]",
             f"p-value:          {res.p_value:.6f}",
             f"Cohen's d:        {res.cohens_d:.6f}",
+            f"MDE:              {res.mde:.6f}",
         ]
+        for warning in res.warnings:
+            lines.append(f"Warning:          {warning}")
         return "\n".join(lines)
 
     @staticmethod
     def _format_compare_short(res: ComparisonResult) -> str:
-        """Render a one-line summary for compare --short."""
-        return (
+        """Render a concise summary for compare --short."""
+        line = (
             f"Verdict: {res.verdict.value} "
-            f"(mean_diff={res.mean_diff:+.4f}, p={res.p_value:.4f}, dz={res.cohens_dz:.4f})"
+            f"(mean_diff={res.mean_diff:+.4f}, p={res.p_value:.4f}, "
+            f"dz={res.cohens_dz:.4f}, mde={res.mde:.4f})"
         )
+        if not res.warnings:
+            return line
+        return "\n".join([line, *(f"Warning: {w}" for w in res.warnings)])
 
     @staticmethod
     def _compare_short_dict(res: ComparisonResult) -> dict[str, object]:
         """Build compact JSON payload for compare --short --json."""
-        return {
+        payload: dict[str, object] = {
             "verdict": res.verdict.value,
             "metric_name": res.metric_name,
             "n": res.n,
             "mean_diff": res.mean_diff,
             "p_value": res.p_value,
             "cohens_dz": res.cohens_dz,
+            "mde": res.mde,
             "reason": res.reason,
         }
+        if res.warnings:
+            payload["warnings"] = res.warnings
+        return payload
 
     @staticmethod
     def _format_evaluate_short(report: EvaluationReport) -> str:
@@ -109,25 +136,36 @@ class ReportFormatter:
             ov = report.overall
             lines.append(
                 f"Primary:    {ov.verdict.value} "
-                f"(mean_diff={ov.mean_diff:+.4f}, p={ov.p_value:.4f}, dz={ov.cohens_dz:.4f})"
+                f"(mean_diff={ov.mean_diff:+.4f}, p={ov.p_value:.4f}, "
+                f"dz={ov.cohens_dz:.4f}, mde={ov.mde:.4f})"
             )
         if report.unpaired is not None:
             up = report.unpaired
             lines.append(
                 f"Unpaired:   {up.verdict.value} "
                 f"(n={up.n_champion}/{up.n_challenger}, "
-                f"mean_diff={up.mean_diff:+.4f}, p={up.p_value:.4f}, d={up.cohens_d:.4f})"
+                f"mean_diff={up.mean_diff:+.4f}, p={up.p_value:.4f}, "
+                f"d={up.cohens_d:.4f}, mde={up.mde:.4f})"
             )
         if report.slices is not None:
             lines.append(
                 f"Slices:     {report.slices.verdict.value} "
                 f"(regressed={report.slices.regressed_slices})"
             )
+            for s in report.slices.slices:
+                note_suffix = f"  <- {s.note}" if s.note else ""
+                lines.append(
+                    f"  slice={s.slice_name}  n={s.result.n}  "
+                    f"mean_diff={s.result.mean_diff:+.4f}  MDE={s.mde:.4f}  "
+                    f"[{s.verdict.value}]{note_suffix}"
+                )
         if report.safeguards is not None:
             lines.append(
                 f"Safeguards: {report.safeguards.verdict.value} "
                 f"(failed={report.safeguards.failed_safeguards})"
             )
+        for warning in report.warnings:
+            lines.append(f"Warning:    {warning}")
         return "\n".join(lines)
 
     @classmethod
@@ -145,9 +183,18 @@ class ReportFormatter:
             lines.extend(["---", cls._format_unpaired_summary(report.unpaired)])
         if report.slices is not None:
             lines.extend(["---", f"Slices:       {report.slices.reason}"])
+            for s in report.slices.slices:
+                note_suffix = f"  <- {s.note}" if s.note else ""
+                lines.append(
+                    f"  slice={s.slice_name}  n={s.result.n}  "
+                    f"mean_diff={s.result.mean_diff:+.4f}  MDE={s.mde:.4f}  "
+                    f"[{s.verdict.value}]{note_suffix}"
+                )
         if report.safeguards is not None:
             lines.extend(["---", f"Safeguards:   {report.safeguards.reason}"])
         lines.extend(["---", f"Final Verdict: {report.verdict.value}"])
+        for warning in report.warnings:
+            lines.append(f"Warning:       {warning}")
         if report.unsupported_scenarios:
             lines.append(f"Pending impl:  scenarios {report.unsupported_scenarios}")
         return "\n".join(lines)
@@ -177,6 +224,7 @@ class ReportFormatter:
                 "mean_diff": ov.mean_diff,
                 "p_value": ov.p_value,
                 "cohens_dz": ov.cohens_dz,
+                "mde": ov.mde,
             }
         if report.unpaired is not None:
             up = report.unpaired
@@ -187,17 +235,32 @@ class ReportFormatter:
                 "mean_diff": up.mean_diff,
                 "p_value": up.p_value,
                 "cohens_d": up.cohens_d,
+                "mde": up.mde,
             }
         if report.slices is not None:
             payload["slices"] = {
                 "verdict": report.slices.verdict.value,
                 "regressed_slices": report.slices.regressed_slices,
+                "inconclusive_slices": report.slices.inconclusive_slices,
+                "slice_details": [
+                    {
+                        "slice_name": s.slice_name,
+                        "n": s.result.n,
+                        "mean_diff": s.result.mean_diff,
+                        "mde": s.mde,
+                        "verdict": s.verdict.value,
+                    }
+                    for s in report.slices.slices
+                ],
             }
         if report.safeguards is not None:
             payload["safeguards"] = {
                 "verdict": report.safeguards.verdict.value,
                 "failed_safeguards": report.safeguards.failed_safeguards,
+                "inconclusive_safeguards": report.safeguards.inconclusive_safeguards,
             }
+        if report.warnings:
+            payload["warnings"] = report.warnings
         if report.unsupported_scenarios:
             payload["unsupported_scenarios"] = report.unsupported_scenarios
         return payload
@@ -527,7 +590,38 @@ def compare_cmd(
     ReportFormatter.emit(
         result, as_json=as_json, is_short=is_short, explanation=explanation_result
     )
-    raise SystemExit(0 if result.verdict is GateVerdict.SHIP else 1)
+    raise SystemExit(_exit_code_for_verdict(result.verdict))
+
+
+def _estimate_pilot_sd(cfg: EvaluationConfig) -> float:
+    """Estimate pilot std_diff (or single-model std) from the dataset configured in cfg."""
+    df = load_dataframe(cfg.source)
+    cols = cfg.columns
+    human_ref = cols.human_annotation_cols[0] if cols.human_annotation_cols else None
+    if cols.champion_col and cols.challenger_col:
+        champ_scores = np.asarray(
+            score_model_column(df, cols.champion_col, human_ref), dtype=np.float64
+        )
+        chal_scores = np.asarray(
+            score_model_column(df, cols.challenger_col, human_ref), dtype=np.float64
+        )
+        values = chal_scores - champ_scores
+    elif cols.challenger_col or cols.champion_col:
+        model_col = cols.challenger_col or cols.champion_col
+        assert model_col is not None
+        values = np.asarray(score_model_column(df, model_col, human_ref), dtype=np.float64)
+    elif human_ref is not None:
+        champ_list, chal_list = score_pairwise_human(df[human_ref])
+        values = np.asarray(chal_list, dtype=np.float64) - np.asarray(
+            champ_list, dtype=np.float64
+        )
+    else:
+        raise ValueError(
+            "Cannot estimate pilot SD from config: no model or human annotation columns configured."
+        )
+    if len(values) < 2:
+        raise ValueError("Cannot estimate pilot SD from fewer than 2 samples.")
+    return float(np.std(values, ddof=1))
 
 
 @main.command("plan")
@@ -535,7 +629,8 @@ def compare_cmd(
     "--config",
     "-c",
     "config_path",
-    required=True,
+    required=False,
+    default=None,
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
     help="Path to EvaluationConfig YAML/JSON file (e.g., evaluation_config.yaml).",
 )
@@ -545,9 +640,110 @@ def compare_cmd(
     default=False,
     help="Resolve capabilities from config without loading the data source.",
 )
+@click.option(
+    "--power",
+    is_flag=True,
+    default=False,
+    help="Run statistical power / sample-size planning instead of capability resolution.",
+)
+@click.option(
+    "--target-mde",
+    type=float,
+    default=0.05,
+    show_default=True,
+    help="Target Minimum Detectable Effect (MDE) for --power.",
+)
+@click.option(
+    "--n-slices",
+    type=int,
+    default=1,
+    show_default=True,
+    help="Number of simultaneous tests / slices for Holm-Bonferroni correction.",
+)
+@click.option(
+    "--sd",
+    type=float,
+    default=None,
+    help="Expected std_diff (or pilot SD). If omitted with --config, estimated from data.",
+)
+@click.option(
+    "--alpha",
+    type=float,
+    default=0.05,
+    show_default=True,
+    help="Significance level alpha for --power.",
+)
+@click.option(
+    "--target-power",
+    type=float,
+    default=0.80,
+    show_default=True,
+    help="Target statistical power for --power.",
+)
 @click.option("--json", "as_json", is_flag=True, default=False, help="Output plan as JSON.")
-def plan_cmd(config_path: Path, no_validate_data: bool, as_json: bool) -> None:
-    """Inspect a YAML config + data source and offer the possible evaluation capabilities."""
+def plan_cmd(
+    config_path: Path | None,
+    no_validate_data: bool,
+    power: bool,
+    target_mde: float,
+    n_slices: int,
+    sd: float | None,
+    alpha: float,
+    target_power: float,
+    as_json: bool,
+) -> None:
+    """Inspect a YAML config + data source or compute required sample size with --power."""
+    if not power and config_path is None:
+        raise click.UsageError("Either --config or --power must be provided.")
+
+    if power:
+        resolved_sd = sd
+        if resolved_sd is None:
+            if config_path is None:
+                raise click.UsageError("Either --sd or --config is required when using --power.")
+            cfg = EvaluationConfig.from_file(config_path)
+            try:
+                resolved_sd = _estimate_pilot_sd(cfg)
+            except (ValueError, FileNotFoundError, ImportError) as exc:
+                raise click.ClickException(str(exc)) from exc
+
+        try:
+            required_n_per_slice = compute_required_sample_size(
+                target_mde,
+                resolved_sd,
+                alpha=alpha,
+                power=target_power,
+                n_tests=n_slices,
+            )
+        except ValueError as exc:
+            raise click.UsageError(str(exc)) from exc
+
+        alpha_effective = alpha / n_slices
+        total_n = required_n_per_slice * n_slices
+
+        if as_json:
+            payload = {
+                "target_mde": target_mde,
+                "n_slices": n_slices,
+                "sd": resolved_sd,
+                "alpha": alpha,
+                "alpha_effective": alpha_effective,
+                "target_power": target_power,
+                "required_n_per_slice": required_n_per_slice,
+                "total_n": total_n,
+            }
+            click.echo(json.dumps(payload, indent=2))
+            return
+
+        power_pct = int(round(target_power * 100))
+        click.echo(
+            f"To detect a drop of {target_mde:.4f} across {n_slices} slice(s) "
+            f"at {power_pct}% power (alpha_eff={alpha_effective:.4f}, sd={resolved_sd:.4f}), "
+            f"you need ~{required_n_per_slice} items per slice (~{total_n} total)."
+        )
+        return
+
+    assert config_path is not None
     cfg = EvaluationConfig.from_file(config_path)
     try:
         summary = summarize_plan(cfg, validate_data=not no_validate_data)
@@ -620,4 +816,4 @@ def evaluate_cmd(
     ReportFormatter.emit(
         report, as_json=as_json, is_short=is_short, explanation=explanation_result
     )
-    raise SystemExit(0 if report.verdict is GateVerdict.SHIP else 1)
+    raise SystemExit(_exit_code_for_verdict(report.verdict))

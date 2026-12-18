@@ -394,10 +394,17 @@ def test_cli_evaluate_short_and_long_verbosity_flags(tmp_path: Path) -> None:
     )
     assert short_json_res.exit_code == 0
     short_payload = json.loads(short_json_res.output)
-    assert set(short_payload.keys()) == {"verdict", "reason", "scenario_ids", "primary"}
+    assert set(short_payload.keys()) == {"verdict", "reason", "scenario_ids", "primary", "warnings"}
+    assert "mde" in short_payload["primary"]
     assert short_payload["verdict"] == "SHIP"
     assert short_payload["scenario_ids"] == [1]
-    assert set(short_payload["primary"].keys()) == {"verdict", "mean_diff", "p_value", "cohens_dz"}
+    assert set(short_payload["primary"].keys()) == {
+        "verdict",
+        "mean_diff",
+        "p_value",
+        "cohens_dz",
+        "mde",
+    }
 
     # 3. --long text and --long --json match full detailed output
     long_res = runner.invoke(main, ["evaluate", "--config", "evaluation_config.yaml", "--long"])
@@ -460,6 +467,7 @@ def test_cli_evaluate_short_and_long_verbosity_flags(tmp_path: Path) -> None:
     assert sg_payload["safeguards"] == {
         "verdict": "DO NOT SHIP",
         "failed_safeguards": ["hallucination"],
+        "inconclusive_safeguards": [],
     }
 
     slice_yaml = tmp_path / "slice_eval.yaml"
@@ -488,10 +496,11 @@ def test_cli_evaluate_short_and_long_verbosity_flags(tmp_path: Path) -> None:
     )
     assert sl_short_json.exit_code == 1
     sl_payload = json.loads(sl_short_json.output)
-    assert sl_payload["slices"] == {
-        "verdict": "DO NOT SHIP",
-        "regressed_slices": ["Baguette"],
-    }
+    assert sl_payload["slices"]["verdict"] == "DO NOT SHIP"
+    assert sl_payload["slices"]["regressed_slices"] == ["Baguette"]
+    assert "inconclusive_slices" in sl_payload["slices"]
+    assert "slice_details" in sl_payload["slices"]
+    assert all("mde" in item for item in sl_payload["slices"]["slice_details"])
 
 
 def test_evaluate_scenario_19_unpaired_sample_dataset(tmp_path: Path) -> None:

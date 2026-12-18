@@ -45,4 +45,8 @@ hyperparameters:
   n_bootstrap: 2000                         # Optional (has default) — bootstrap resamples; higher = steadier, slower (Scenarios 1, 3, 14, 15, 16)
   # seed: null                              # Optional (has default) — RNG seed for reproducibility (Scenarios 1, 3, 14, 15, 16)
   # target_floor: 0.85                      # Required for Scenario 3 (1-model cold start); unused in 2-model scenarios
-  # non_inferiority_margin: 0.05            # Optional (defaults to 0.05) — default tolerance -Delta when Scenario 15 safeguards omit margin
+  # non_inferiority_margin: 0.05            # Optional (defaults to 0.05) — default tolerance -Delta when Scenario 15 safeguards omit margin and Scenario 16 slices
+  # power: 0.80                             # Optional (defaults to 0.80) — target statistical power (1 - beta) used for MDE reporting
+  # min_n: 30                               # Optional (defaults to 30, or null to disable) — emit a fragility warning when overall n < min_n
+  # min_slice_n: 2                          # Optional (defaults to 2) — minimum sample size per slice in Scenario 16
+  # small_slice_policy: inconclusive        # Optional (inconclusive | merge_other | warn_skip) — how to handle slices with n < min_slice_n
