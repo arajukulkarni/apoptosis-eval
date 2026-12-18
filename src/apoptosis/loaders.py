@@ -67,7 +67,8 @@ def _load_local_file(path: Path) -> pd.DataFrame:
             return pd.read_parquet(path)
         except ImportError as exc:
             raise ImportError(
-                "Parquet support requires 'pyarrow'. Install with: uv sync --extra parquet"
+                "Parquet support requires 'pyarrow'. "
+                'Install with: pip install "apoptosis-eval[parquet]"'
             ) from exc
     raise ValueError(
         f"Unsupported file format '{suffix}'. Expected .csv, .json, .jsonl, or .parquet."
@@ -80,7 +81,8 @@ def _load_from_mlflow(cfg: DataSourceConfig) -> pd.DataFrame:
         import mlflow  # type: ignore[import-not-found]
     except ImportError as exc:
         raise ImportError(
-            "MLflow support requires the 'mlflow' extra. Install with: uv sync --extra mlflow"
+            "MLflow support requires the 'mlflow' extra. "
+            'Install with: pip install "apoptosis-eval[mlflow]"'
         ) from exc
 
     parsed = urlparse(cfg.uri)
@@ -102,7 +104,8 @@ def _load_from_opik(cfg: DataSourceConfig) -> pd.DataFrame:
         import opik  # type: ignore[import-not-found]
     except ImportError as exc:
         raise ImportError(
-            "Opik support requires the 'opik' extra. Install with: uv sync --extra opik"
+            "Opik support requires the 'opik' extra. "
+            'Install with: pip install "apoptosis-eval[opik]"'
         ) from exc
 
     parsed = urlparse(cfg.uri)

@@ -106,7 +106,7 @@ Observed results on the included sample files:
 
 This gate is a **preliminary** checkpoint. On its own, it has six important limitations that later `apoptosis` modules address:
 
-1. **Hides slice regressions (Simpson's Paradox):** An overall flat or positive average can mask a severe regression on a critical subgroup (e.g., `Baguette` in `data/sample_scores.csv`). *Addressed by:* per-slice testing + **Holm-Bonferroni** correction.
+1. **Hides slice regressions (Simpson's Paradox):** An overall flat or positive average can mask a severe regression on a critical subgroup (e.g., `segment_c` in `data/sample_scores.csv`). *Addressed by:* per-slice testing + **Holm-Bonferroni** correction.
 2. **Assumes independent rows:** Paired bootstrapping assumes rows are i.i.d. Autocorrelated days or multi-turn prompts from the same session underestimate $\text{SE}$ and inflate false positives.
 3. **Low power / narrow CIs at small $n$:** With $n < 10$–$15$, genuine improvements may fail to reach $p < 0.05$, and percentile CIs can be slightly narrow.
 4. **Ignores asymmetric business cost:** `mean_diff` weights every unit equally, whereas in production (e.g., Newsvendor perishable waste vs. stockout churn), one error type can cost 5–10× more than another.

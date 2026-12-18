@@ -10,7 +10,7 @@ data:
     # Point to your data (local file, mlflow://<run_id>, or opik://<dataset_name>)
     #   uri: data/sample_eval.csv
     #   uri: mlflow://a1b2c3d4e5f6
-    #   uri: opik://bread-copilot-golden-v1
+    #   uri: opik://dataset-v1
     uri: data/sample_eval.csv
     # tracking_uri: http://localhost:5000   # Optional MLflow tracking URI or Opik host
     # workspace: default                    # Optional Opik workspace
@@ -29,7 +29,7 @@ data:
       - human_annotation
     # llm_judge_cols: []
     # position_swapped_judge: false
-    # slice_col: sku_id                     # Required for Scenario 16
+    # slice_col: segment                    # Required for Scenario 16
     # secondary_metric_cols: []
     # efficiency_cols: []
 

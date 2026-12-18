@@ -47,9 +47,20 @@ All 8 implemented scenarios are executable end-to-end via `apoptosis evaluate` /
 ## Installation
 
 ```bash
-uv sync
+pip install apoptosis-eval
+# Or with uv:
+uv add apoptosis-eval
+
 # With optional extras:
-uv sync --extra parquet --extra mlflow --extra opik
+pip install "apoptosis-eval[parquet,mlflow,opik]"
+```
+
+For local development from source ([GitHub](https://github.com/arajukulkarni/apoptosis-eval)):
+
+```bash
+git clone https://github.com/arajukulkarni/apoptosis-eval.git
+cd apoptosis-eval
+uv sync
 ```
 
 ---
@@ -210,4 +221,20 @@ apoptosis/
 
 ```bash
 uv run pytest
+```
+
+---
+
+## Publishing to PyPI
+
+Releases are automated via `.github/workflows/publish.yml` using PyPI Trusted Publishing (OIDC, `id-token: write` in the `pypi` GitHub environment):
+
+1. Bump `version` in `pyproject.toml`, commit, and push to `main`.
+2. Push a version tag (`git tag v0.1.0a1 && git push origin v0.1.0a1`) to run `pytest`, `uv build`, and `pypa/gh-action-pypi-publish@release/v1`.
+
+To verify distributions locally before tagging:
+
+```bash
+uv build
+uvx twine check dist/*
 ```

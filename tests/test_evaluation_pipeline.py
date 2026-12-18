@@ -40,12 +40,12 @@ def test_holm_bonferroni_rejects_invalid_p() -> None:
 def test_evaluate_slices_catches_cannibalization() -> None:
     df = load_dataframe("data/sample_scores.csv")
     report = evaluate_slices(
-        df["sku_id"],
+        df["segment"],
         df["champion_output"],
         df["challenger_output"],
     )
     assert report.verdict is GateVerdict.DO_NOT_SHIP
-    assert report.regressed_slices == ["Baguette"]
+    assert report.regressed_slices == ["segment_c"]
 
 
 def test_evaluate_from_config_single_model_cold_start(tmp_path: Path) -> None:
@@ -76,7 +76,7 @@ def test_evaluate_from_config_with_slices(tmp_path: Path) -> None:
                 "columns:",
                 "  champion_col: champion_output",
                 "  challenger_col: challenger_output",
-                "  slice_col: sku_id",
+                "  slice_col: segment",
                 "  human_annotation_cols: [champion_output]",  # numeric scores + slice check
                 "thresholds:",
                 "  alpha: 0.05",
@@ -91,7 +91,7 @@ def test_evaluate_from_config_with_slices(tmp_path: Path) -> None:
     report = evaluate_from_config(cfg)
     assert report.verdict is GateVerdict.DO_NOT_SHIP
     assert report.slices is not None
-    assert report.slices.regressed_slices == ["Baguette"]
+    assert report.slices.regressed_slices == ["segment_c"]
 
 
 def test_mlflow_and_opik_uri_handling() -> None:
@@ -479,7 +479,7 @@ def test_cli_evaluate_short_and_long_verbosity_flags(tmp_path: Path) -> None:
                 "columns:",
                 "  champion_col: champion_output",
                 "  challenger_col: challenger_output",
-                "  slice_col: sku_id",
+                "  slice_col: segment",
                 "  human_annotation_cols: [champion_output]",
                 "thresholds:",
                 "  alpha: 0.05",
@@ -489,7 +489,7 @@ def test_cli_evaluate_short_and_long_verbosity_flags(tmp_path: Path) -> None:
     )
     sl_short = runner.invoke(main, ["evaluate", "--config", str(slice_yaml), "--short"])
     assert sl_short.exit_code == 1
-    assert "Slices:     DO NOT SHIP (regressed=['Baguette'])" in sl_short.output
+    assert "Slices:     DO NOT SHIP (regressed=['segment_c'])" in sl_short.output
 
     sl_short_json = runner.invoke(
         main, ["evaluate", "--config", str(slice_yaml), "--short", "--json"]
@@ -497,7 +497,7 @@ def test_cli_evaluate_short_and_long_verbosity_flags(tmp_path: Path) -> None:
     assert sl_short_json.exit_code == 1
     sl_payload = json.loads(sl_short_json.output)
     assert sl_payload["slices"]["verdict"] == "DO NOT SHIP"
-    assert sl_payload["slices"]["regressed_slices"] == ["Baguette"]
+    assert sl_payload["slices"]["regressed_slices"] == ["segment_c"]
     assert "inconclusive_slices" in sl_payload["slices"]
     assert "slice_details" in sl_payload["slices"]
     assert all("mde" in item for item in sl_payload["slices"]["slice_details"])

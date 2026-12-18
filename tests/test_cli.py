@@ -285,7 +285,7 @@ def test_cli_evaluate_explain_text_json_and_error(tmp_path: Path, monkeypatch) -
 
 def test_cli_evaluate_inconclusive_exits_three_with_slice_mde_and_warnings(tmp_path: Path) -> None:
     csv_path = tmp_path / "inconclusive_slices.csv"
-    rows = ["champion_output,challenger_output,sku_id"]
+    rows = ["champion_output,challenger_output,segment"]
     # Overall clearly SHIPs, while slice_b is noisy/underpowered -> INCONCLUSIVE
     for i in range(20):
         rows.append(f"{0.50 + (i % 2) * 0.02},{0.85 + (i % 2) * 0.03},slice_a")
@@ -303,7 +303,7 @@ def test_cli_evaluate_inconclusive_exits_three_with_slice_mde_and_warnings(tmp_p
                 "columns:",
                 "  champion_col: champion_output",
                 "  challenger_col: challenger_output",
-                "  slice_col: sku_id",
+                "  slice_col: segment",
                 "  human_annotation_cols: [champion_output]",
                 "thresholds:",
                 "  alpha: 0.05",
