@@ -230,7 +230,7 @@ uv run pytest
 Releases are automated via `.github/workflows/publish.yml` using PyPI Trusted Publishing (OIDC, `id-token: write` in the `pypi` GitHub environment):
 
 1. Bump `version` in `pyproject.toml`, commit, and push to `main`.
-2. Push a version tag (`git tag v0.1.0a1 && git push origin v0.1.0a1`) to run `pytest`, `uv build`, and `pypa/gh-action-pypi-publish@release/v1`.
+2. Push a version tag (`git tag v0.2.0a1 && git push origin v0.2.0a1`) to run `pytest`, `uv build`, and `pypa/gh-action-pypi-publish@release/v1`.
 
 To verify distributions locally before tagging:
 
