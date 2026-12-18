@@ -37,29 +37,29 @@ Every symbol used in this document and in `apoptosis.stats` / `apoptosis.judge` 
 
 ---
 
-## 1. Running Working Example (Supermarket Fresh-Bread Gate)
+## 1. Running Working Example (Multi-Segment Release Gate)
 
-Throughout Sections 2–7, we use one concrete dataset: evaluating a **Challenger** demand forecaster against the production **Champion** across **$m = 3$ bread SKUs** over **$5$ days each** ($n_{\text{slice}} = 5$, total $n = 15$ SKU-day pairs).
+Throughout Sections 2–7, we use one concrete dataset: evaluating a **Challenger** forecaster against the production **Champion** across **$m = 3$ segments** over **$5$ days each** ($n_{\text{slice}} = 5$, total $n = 15$ segment-day pairs).
 
 The metric $x$ is **Daily Net Margin (€)** (higher is better).
 
-| Slice (`sku_id`) | Day | $x_{\text{champ}, i}$ (€) | $x_{\text{chal}, i}$ (€) | Paired diff $d_i = x_{\text{chal}, i} - x_{\text{champ}, i}$ (€) |
+| Slice (`segment`) | Day | $x_{\text{champ}, i}$ (€) | $x_{\text{chal}, i}$ (€) | Paired diff $d_i = x_{\text{chal}, i} - x_{\text{champ}, i}$ (€) |
 |---|---:|---:|---:|---:|
-| **Sourdough** | 1 | 100 | 106 | $+6$ |
-| **Sourdough** | 2 | 102 | 107 | $+5$ |
-| **Sourdough** | 3 | 98 | 102 | $+4$ |
-| **Sourdough** | 4 | 101 | 106 | $+5$ |
-| **Sourdough** | 5 | 99 | 104 | $+5$ |
-| **Croissant** | 1 | 80 | 82 | $+2$ |
-| **Croissant** | 2 | 82 | 81 | $-1$ |
-| **Croissant** | 3 | 79 | 80 | $+1$ |
-| **Croissant** | 4 | 81 | 81 | $0$ |
-| **Croissant** | 5 | 78 | 79 | $+1$ |
-| **Baguette** | 1 | 60 | 54 | $-6$ |
-| **Baguette** | 2 | 62 | 57 | $-5$ |
-| **Baguette** | 3 | 58 | 52 | $-6$ |
-| **Baguette** | 4 | 61 | 56 | $-5$ |
-| **Baguette** | 5 | 59 | 54 | $-5$ |
+| **segment_a** | 1 | 100 | 106 | $+6$ |
+| **segment_a** | 2 | 102 | 107 | $+5$ |
+| **segment_a** | 3 | 98 | 102 | $+4$ |
+| **segment_a** | 4 | 101 | 106 | $+5$ |
+| **segment_a** | 5 | 99 | 104 | $+5$ |
+| **segment_b** | 1 | 80 | 82 | $+2$ |
+| **segment_b** | 2 | 82 | 81 | $-1$ |
+| **segment_b** | 3 | 79 | 80 | $+1$ |
+| **segment_b** | 4 | 81 | 81 | $0$ |
+| **segment_b** | 5 | 78 | 79 | $+1$ |
+| **segment_c** | 1 | 60 | 54 | $-6$ |
+| **segment_c** | 2 | 62 | 57 | $-5$ |
+| **segment_c** | 3 | 58 | 52 | $-6$ |
+| **segment_c** | 4 | 61 | 56 | $-5$ |
+| **segment_c** | 5 | 59 | 54 | $-5$ |
 
 Let's see how each statistical component of `apoptosis` processes this exact table.
 
@@ -68,14 +68,14 @@ Let's see how each statistical component of `apoptosis` processes this exact tab
 ## 2. Paired Experimental Design
 
 ### Theory
-Both Champion and Challenger are evaluated on the exact same $n$ items. By taking $d_i = x_{\text{chal}, i} - x_{\text{champ}, i}$, day-to-day store traffic swings cancel out:
+Both Champion and Challenger are evaluated on the exact same $n$ items. By taking $d_i = x_{\text{chal}, i} - x_{\text{champ}, i}$, day-to-day traffic swings cancel out:
 $$\text{Var}(\bar{X}_{\text{chal}} - \bar{X}_{\text{champ}}) = \text{Var}(\bar{X}_{\text{chal}}) + \text{Var}(\bar{X}_{\text{champ}}) - 2\,\text{Cov}(\bar{X}_{\text{chal}}, \bar{X}_{\text{champ}})$$
 
 ### Walkthrough on the Working Example
-Look at **Sourdough**: Champion varies between `98` and `102` (€), and Challenger varies between `102` and `107` (€). Because both models see the same daily demand fluctuations, the paired difference $d_i = [6, 5, 4, 5, 5]$ has very tight spread ($s_d = 0.7071$) compared to the raw daily margins.
-- **Sourdough** ($n_1 = 5$): $\bar{d}_1 = \frac{6+5+4+5+5}{5} = +5.00\text{ €}$
-- **Croissant** ($n_2 = 5$): $\bar{d}_2 = \frac{2-1+1+0+1}{5} = +0.60\text{ €}$
-- **Baguette** ($n_3 = 5$): $\bar{d}_3 = \frac{-6-5-6-5-5}{5} = -5.40\text{ €}$
+Look at **segment_a**: Champion varies between `98` and `102` (€), and Challenger varies between `102` and `107` (€). Because both models see the same daily demand fluctuations, the paired difference $d_i = [6, 5, 4, 5, 5]$ has very tight spread ($s_d = 0.7071$) compared to the raw daily margins.
+- **segment_a** ($n_1 = 5$): $\bar{d}_1 = \frac{6+5+4+5+5}{5} = +5.00\text{ €}$
+- **segment_b** ($n_2 = 5$): $\bar{d}_2 = \frac{2-1+1+0+1}{5} = +0.60\text{ €}$
+- **segment_c** ($n_3 = 5$): $\bar{d}_3 = \frac{-6-5-6-5-5}{5} = -5.40\text{ €}$
 - **Overall** ($n = 15$): $\bar{d}_{\text{all}} = \frac{25 + 3 - 27}{15} = \frac{1}{15} \approx +0.0667\text{ €}$
 
 ---
@@ -90,9 +90,9 @@ Because margin and win-rate differences are often skewed or non-Gaussian, `apopt
    The $+1$ smoothing guarantees $p \ge \frac{1}{B+1} > 0$, preventing impossible $p = 0.0$ values.
 
 ### Walkthrough on the Working Example ($B = 2{,}000$, $\alpha = 0.05$, seed `42`)
-- **Sourdough:** $\bar{d}_1 = +5.00$, 95% CI $= [+4.40, +5.60]$. Under $\tilde{d}_i = [1, 0, -1, 0, 0]$, no bootstrap mean ever reaches $|5.00|$, so $p = \frac{1 + 0}{2001} \approx 0.0005$.
-- **Croissant:** $\bar{d}_2 = +0.60$, 95% CI $= [-0.40, +1.40]$ (crosses $0$!), $p = 0.2359$.
-- **Baguette:** $\bar{d}_3 = -5.40$, 95% CI $= [-5.80, -5.00]$, $p = \frac{1 + 0}{2001} \approx 0.0005$.
+- **segment_a:** $\bar{d}_1 = +5.00$, 95% CI $= [+4.40, +5.60]$. Under $\tilde{d}_i = [1, 0, -1, 0, 0]$, no bootstrap mean ever reaches $|5.00|$, so $p = \frac{1 + 0}{2001} \approx 0.0005$.
+- **segment_b:** $\bar{d}_2 = +0.60$, 95% CI $= [-0.40, +1.40]$ (crosses $0$!), $p = 0.2359$.
+- **segment_c:** $\bar{d}_3 = -5.40$, 95% CI $= [-5.80, -5.00]$, $p = \frac{1 + 0}{2001} \approx 0.0005$.
 - **Overall ($n = 15$):** $\bar{d}_{\text{all}} = +0.0667$, 95% CI $= [-2.0667, +2.2000]$, $p = 0.9510$.
 
 ### Adversarial Edge Cases
@@ -108,9 +108,9 @@ A tiny $p$-value tells you an effect is unlikely to be zero; **Cohen's $d_z$** t
 $$d_z = \frac{\bar{d}}{s_d}, \quad s_d = \sqrt{\frac{1}{n - 1} \sum_{i=1}^n (d_i - \bar{d})^2}$$
 
 ### Walkthrough on the Working Example
-- **Sourdough:** $s_{d,1} = \sqrt{\frac{1^2+0^2+(-1)^2+0^2+0^2}{4}} = 0.7071 \implies d_{z,1} = \frac{5.00}{0.7071} = +7.0711$ (massive positive effect).
-- **Croissant:** $s_{d,2} = 1.1402 \implies d_{z,2} = \frac{0.60}{1.1402} = +0.5262$ (medium noise-relative effect, not statistically significant at $n=5$).
-- **Baguette:** $s_{d,3} = 0.5477 \implies d_{z,3} = \frac{-5.40}{0.5477} = -9.8590$ (massive negative effect).
+- **segment_a:** $s_{d,1} = \sqrt{\frac{1^2+0^2+(-1)^2+0^2+0^2}{4}} = 0.7071 \implies d_{z,1} = \frac{5.00}{0.7071} = +7.0711$ (massive positive effect).
+- **segment_b:** $s_{d,2} = 1.1402 \implies d_{z,2} = \frac{0.60}{1.1402} = +0.5262$ (medium noise-relative effect, not statistically significant at $n=5$).
+- **segment_c:** $s_{d,3} = 0.5477 \implies d_{z,3} = \frac{-5.40}{0.5477} = -9.8590$ (massive negative effect).
 - **Overall:** $s_{d,\text{all}} = 4.4796 \implies d_{z,\text{all}} = \frac{0.0667}{4.4796} = +0.0149$ (near zero).
 
 ### Adversarial Edge Cases
@@ -134,11 +134,11 @@ Sort our 3 slice $p$-values:
 
 | Rank $k$ | Slice | Raw $p_{(k)}$ | Holm Threshold $\frac{0.05}{3 - k + 1}$ | Multiplier $(3 - k + 1)$ | Adjusted $\tilde{p}_{(k)}$ | Decision |
 |---:|---|---:|---:|---:|---:|---|
-| $1$ | **Sourdough** | $0.0005$ | $0.0167$ | $3$ | $\min(1, 3 \times 0.0005) = 0.0015$ | Reject $H_0$ (**Win**) |
-| $2$ | **Baguette** | $0.0005$ | $0.0250$ | $2$ | $\max(0.0015, 2 \times 0.0005) = 0.0015$ | Reject $H_0$ (**Regression!**) |
-| $3$ | **Croissant** | $0.2359$ | $0.0500$ | $1$ | $\max(0.0015, 1 \times 0.2359) = 0.2359$ | Fail to reject $H_0$ |
+| $1$ | **segment_a** | $0.0005$ | $0.0167$ | $3$ | $\min(1, 3 \times 0.0005) = 0.0015$ | Reject $H_0$ (**Win**) |
+| $2$ | **segment_c** | $0.0005$ | $0.0250$ | $2$ | $\max(0.0015, 2 \times 0.0005) = 0.0015$ | Reject $H_0$ (**Regression!**) |
+| $3$ | **segment_b** | $0.2359$ | $0.0500$ | $1$ | $\max(0.0015, 1 \times 0.2359) = 0.2359$ | Fail to reject $H_0$ |
 
-Notice how monotonicity ($\max_{j \le k}$) keeps `Baguette` at $\tilde{p} = 0.0015$ rather than dropping below `Sourdough` to `0.0010`.
+Notice how monotonicity ($\max_{j \le k}$) keeps `segment_c` at $\tilde{p} = 0.0015$ rather than dropping below `segment_a` to `0.0010`.
 
 ### Adversarial Edge Cases
 - $m = 0$ or $m = 1$; $p = 0.0$ or $p = 1.0$ across $100+$ slices; ties in $p_{(k)}$; `NaN` $p$-values (must error before sorting).
@@ -149,7 +149,7 @@ Notice how monotonicity ($\max_{j \le k}$) keeps `Baguette` at $\tilde{p} = 0.00
 
 Look at the **Overall** result vs. the **Holm-Bonferroni Slice** results in our working example:
 - **Naive Overall Gate:** $\bar{d}_{\text{all}} = +0.0667\text{ €}$, $p = 0.9510$. A naive team might think *"net margin is flat/slightly up, let's ship!"*
-- **`apoptosis` Slice Gate:** Holm-Bonferroni catches **Baguette** with $\bar{d}_3 = -5.40\text{ €}$, $d_z = -9.86$, $\tilde{p} = 0.0015 < 0.05$. Even though Sourdough gained $+5.00\text{ €}$, the Challenger is silently cannibalizing Baguette. **Verdict: `DO NOT SHIP`.**
+- **`apoptosis` Slice Gate:** Holm-Bonferroni catches **segment_c** with $\bar{d}_3 = -5.40\text{ €}$, $d_z = -9.86$, $\tilde{p} = 0.0015 < 0.05$. Even though `segment_a` gained $+5.00\text{ €}$, the Challenger is silently cannibalizing `segment_c`. **Verdict: `DO NOT SHIP`.**
 
 ---
 
@@ -161,8 +161,8 @@ $$H_0: \mu_d \le -\Delta \quad \text{vs.} \quad H_1: \mu_d > -\Delta$$
 Reject $H_0$ (pass non-inferiority) if the **lower bound of the $(1 - 2\alpha)$ bootstrap CI** (one-sided $1 - \alpha$ bound) is strictly greater than $-\Delta$.
 
 ### Walkthrough on a Slice
-Suppose for **Croissant** we allow a margin $\Delta = 1.00\text{ €}$ (so $-\Delta = -1.00\text{ €}$), and our 95% CI lower bound is $-0.40\text{ €}$.
-Since $-0.40 > -1.00$, we **reject $H_0$** and declare the Challenger non-inferior on Croissant. By contrast, on **Baguette** the CI lower bound is $-5.80 < -1.00$, so it **fails** non-inferiority.
+Suppose for **segment_b** we allow a margin $\Delta = 1.00\text{ €}$ (so $-\Delta = -1.00\text{ €}$), and our 95% CI lower bound is $-0.40\text{ €}$.
+Since $-0.40 > -1.00$, we **reject $H_0$** and declare the Challenger non-inferior on `segment_b`. By contrast, on **segment_c** the CI lower bound is $-5.80 < -1.00$, so it **fails** non-inferiority.
 
 ---
 
@@ -222,7 +222,7 @@ Suppose Rater A vs. Rater B counts are:
 In `tutorial/01_censored_demand`, Point-of-Sale data records **sales**, which are right-censored whenever stock runs out:
 $$Y_i = \min(D_i, S_i), \quad \delta_i = \mathbb{I}(D_i \le S_i)$$
 
-### Walkthrough Example (5 days of Baguette)
+### Walkthrough Example (5 days of `segment_c`)
 | Day $i$ | Stock $S_i$ | True Demand $D_i$ | Observed POS Sales $Y_i$ | Uncensored $\delta_i$ |
 |---:|---:|---:|---:|---:|
 | 1 | 50 | 45 | 45 | $1$ (no stockout) |
@@ -231,9 +231,9 @@ $$Y_i = \min(D_i, S_i), \quad \delta_i = \mathbb{I}(D_i \le S_i)$$
 | 4 | 50 | 72 | 50 | $0$ (**censored**) |
 | 5 | 50 | 47 | 47 | $1$ (no stockout) |
 
-- **Raw POS mean:** $\bar{Y} = \frac{45+50+48+50+47}{5} = 48.0$ loaves/day.
-- **True demand mean:** $\bar{D} = \frac{45+68+48+72+47}{5} = 56.0$ loaves/day.
-Evaluating or training on $Y_i$ underestimates true demand by $8.0$ loaves/day and rewards under-forecasting. **Edge case:** If $\delta_i = 0$ for all $i$ (100% stockouts), the upper tail is unidentifiable without pooling across similar SKUs.
+- **Raw POS mean:** $\bar{Y} = \frac{45+50+48+50+47}{5} = 48.0$ units/day.
+- **True demand mean:** $\bar{D} = \frac{45+68+48+72+47}{5} = 56.0$ units/day.
+Evaluating or training on $Y_i$ underestimates true demand by $8.0$ units/day and rewards under-forecasting. **Edge case:** If $\delta_i = 0$ for all $i$ (100% stockouts), the upper tail is unidentifiable without pooling across similar SKUs.
 
 ---
 

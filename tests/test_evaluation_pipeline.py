@@ -233,7 +233,7 @@ def test_sample_datasets_evaluate_from_config() -> None:
     cold_slice_report = evaluate_from_config(cold_slice_cfg)
     assert cold_slice_report.plan.scenario_ids == [3, 16]
     assert cold_slice_report.slices is not None
-    assert cold_slice_report.slices.regressed_slices == ["new_store"]
+    assert cold_slice_report.slices.regressed_slices == ["cohort_c"]
     assert cold_slice_report.verdict is GateVerdict.DO_NOT_SHIP
 
     # 2. Scenario 14 (deterministic rule/label assertions in .json)

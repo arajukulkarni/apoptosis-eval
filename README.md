@@ -70,7 +70,7 @@ uv sync
 ### 1. CLI (`compare`, `plan`, `evaluate`)
 
 #### `apoptosis compare`
-Compare Champion vs. Challenger outputs or scores against human annotations and exit with `0` for **`SHIP`** or `1` for **`DO NOT SHIP`**. Use `--short` for key results only or `--long` (default) for full output (works with both text and `--json`), and pass `--explain` to append a plain-English LLM explanation (printing the actual model used):
+Compare Champion vs. Challenger outputs or scores against human annotations and exit with `0` for **`SHIP`**, `1` for **`DO NOT SHIP`**, `2` for usage/config errors, or `3` for **`INCONCLUSIVE`**. Use `--short` for key results only or `--long` (default) for full output (works with both text and `--json`), and pass `--explain` to append a plain-English LLM explanation (printing the actual model used):
 
 ```bash
 # Full output (default, equivalent to --long)
@@ -230,7 +230,7 @@ uv run pytest
 Releases are automated via `.github/workflows/publish.yml` using PyPI Trusted Publishing (OIDC, `id-token: write` in the `pypi` GitHub environment):
 
 1. Bump `version` in `pyproject.toml`, commit, and push to `main`.
-2. Push a version tag (`git tag v0.2.0a1 && git push origin v0.2.0a1`) to run `pytest`, `uv build`, and `pypa/gh-action-pypi-publish@release/v1`.
+2. Push a version tag (`git tag v0.2.0 && git push origin v0.2.0`) to run `pytest`, `uv build`, and `pypa/gh-action-pypi-publish@release/v1`.
 
 To verify distributions locally before tagging:
 

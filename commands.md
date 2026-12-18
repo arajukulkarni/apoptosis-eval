@@ -308,7 +308,7 @@ uv run apoptosis evaluate --config /tmp/apoptosis_safeguards.yaml --long --json
 ### Scenario 16: Multi-Slice / Subgroup Evaluation (Holm-Bonferroni)
 
 ```bash
-# Cold start + cohort slices on data/sample_cold_start.csv (-> DO NOT SHIP on 'new_store')
+# Cold start + cohort slices on data/sample_cold_start.csv (-> DO NOT SHIP on 'cohort_c')
 cat <<'EOF' > /tmp/apoptosis_cold_start_slices.yaml
 data:
   source:

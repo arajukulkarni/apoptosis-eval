@@ -457,7 +457,7 @@ def _maybe_explain(
 
 @click.group()
 def main() -> None:
-    """apoptosis: Automated release-gating engine (SHIP vs. DO NOT SHIP)."""
+    """apoptosis: Automated release-gating engine (SHIP, DO NOT SHIP, or INCONCLUSIVE)."""
 
 
 @main.command("compare")
@@ -570,7 +570,7 @@ def compare_cmd(
     long_output: bool,
     explain: bool,
 ) -> None:
-    """Compare Champion vs. Challenger with human annotations and output Go/No-Go verdict."""
+    """Compare Champion versus Challenger with human annotations and output Go/No-Go verdict."""
     is_short = _resolve_short_flag(short_output, long_output)
     result = CompareCommandRunner(
         input_path=input_path,

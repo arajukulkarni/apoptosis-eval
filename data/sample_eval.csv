@@ -1,13 +1,13 @@
 input,champion_output,challenger_output,human_annotation
-"Order 10 loaves sourdough",no,yes,yes
-"Order 24 croissants",no,yes,yes
-"Restock baguettes at 2pm",no,yes,yes
-"Flag gluten-free bread",no,yes,yes
-"Discount day-old rolls",yes,yes,yes
-"Cancel brioche surplus",no,yes,yes
-"Increase weekend rye",no,yes,yes
-"Hold focaccia batch",no,yes,yes
-"Adjust ciabatta par",no,yes,yes
-"Approve morning bake",yes,yes,yes
-"Skip rain-day extra",no,no,no
-"Alert stockout risk",no,yes,yes
+"Task 01: classify support ticket",no,yes,yes
+"Task 02: summarize customer thread",no,yes,yes
+"Task 03: extract invoice fields",no,yes,yes
+"Task 04: flag compliance risk",no,yes,yes
+"Task 05: route priority request",yes,yes,yes
+"Task 06: cancel duplicate order",no,yes,yes
+"Task 07: update account quota",no,yes,yes
+"Task 08: hold pending review",no,yes,yes
+"Task 09: adjust threshold limit",no,yes,yes
+"Task 10: approve standard claim",yes,yes,yes
+"Task 11: skip low-priority alert",no,no,no
+"Task 12: detect anomaly spike",no,yes,yes
