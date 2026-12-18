@@ -197,21 +197,25 @@ def test_cli_compare_explain_text_and_json(tmp_path: Path, monkeypatch) -> None:
 
     monkeypatch.setattr(
         cli_main_module,
-        "explain_result",
-        lambda _res: "Challenger improved exact_match significantly.",
+        "explain_result_with_model",
+        lambda _res: ("Challenger improved exact_match significantly.", "gpt-4o-mini"),
     )
 
     runner = CliRunner()
     text_res = runner.invoke(main, ["compare", "-i", str(csv_path), "--explain"])
     assert text_res.exit_code == 0
     assert "Verdict:          SHIP" in text_res.output
-    assert "Explanation:\nChallenger improved exact_match significantly." in text_res.output
+    assert (
+        "Explanation (gpt-4o-mini):\nChallenger improved exact_match significantly."
+        in text_res.output
+    )
 
     json_res = runner.invoke(main, ["compare", "-i", str(csv_path), "--json", "--explain"])
     assert json_res.exit_code == 0
     payload = json.loads(json_res.output)
     assert payload["verdict"] == "SHIP"
     assert payload["explanation"] == "Challenger improved exact_match significantly."
+    assert payload["explanation_model"] == "gpt-4o-mini"
 
 
 def test_cli_evaluate_explain_text_json_and_error(tmp_path: Path, monkeypatch) -> None:
@@ -242,26 +246,34 @@ def test_cli_evaluate_explain_text_json_and_error(tmp_path: Path, monkeypatch) -
 
     monkeypatch.setattr(
         cli_main_module,
-        "explain_result",
-        lambda _rep: "Do not ship because challenger regressed.",
+        "explain_result_with_model",
+        lambda _rep: (
+            "Do not ship because challenger regressed.",
+            "meta-llama/llama-3.3-70b-instruct:free",
+        ),
     )
 
     runner = CliRunner()
     text_res = runner.invoke(main, ["evaluate", "-c", str(cfg_path), "--explain"])
     assert text_res.exit_code == 1
     assert "Final Verdict: DO NOT SHIP" in text_res.output
-    assert "Explanation:\nDo not ship because challenger regressed." in text_res.output
+    assert (
+        "Explanation (meta-llama/llama-3.3-70b-instruct:free):\n"
+        "Do not ship because challenger regressed."
+        in text_res.output
+    )
 
     json_res = runner.invoke(main, ["evaluate", "-c", str(cfg_path), "--json", "--explain"])
     assert json_res.exit_code == 1
     payload = json.loads(json_res.output)
     assert payload["verdict"] == "DO NOT SHIP"
     assert payload["explanation"] == "Do not ship because challenger regressed."
+    assert payload["explanation_model"] == "meta-llama/llama-3.3-70b-instruct:free"
 
-    def _fail(_rep: object) -> str:
+    def _fail(_rep: object) -> tuple[str, str]:
         raise ValueError("Missing required LLM configuration: LLM_API_KEY.")
 
-    monkeypatch.setattr(cli_main_module, "explain_result", _fail)
+    monkeypatch.setattr(cli_main_module, "explain_result_with_model", _fail)
     err_res = runner.invoke(main, ["evaluate", "-c", str(cfg_path), "--explain"])
     assert err_res.exit_code != 0
     assert "Missing required LLM configuration" in err_res.output

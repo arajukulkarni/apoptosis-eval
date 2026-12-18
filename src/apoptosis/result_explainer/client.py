@@ -85,13 +85,20 @@ class LLMConfig(BaseModel):
         return cls(api_key=api_key, base_url=base_url, model=model)
 
 
-def chat_completion(
+class ChatCompletionResult(BaseModel):
+    """Response content and resolved model identifier from a chat completion call."""
+
+    content: str
+    model: str
+
+
+def chat_completion_with_metadata(
     prompt: str,
     *,
     system_prompt: str = DEFAULT_SYSTEM_PROMPT,
     config: LLMConfig | None = None,
-) -> str:
-    """Call an OpenAI-compatible /chat/completions endpoint and return the assistant text."""
+) -> ChatCompletionResult:
+    """Call /chat/completions and return both assistant text and resolved model name."""
     cfg = config if config is not None else LLMConfig.from_env()
     url = f"{cfg.base_url.rstrip('/')}/chat/completions"
 
@@ -130,4 +137,21 @@ def chat_completion(
 
     if not isinstance(content, str):
         raise RuntimeError("Unexpected LLM API response format: message content is not a string")
-    return content.strip()
+
+    raw_model = data.get("model")
+    resolved_model = raw_model if isinstance(raw_model, str) and raw_model.strip() else cfg.model
+    return ChatCompletionResult(content=content.strip(), model=resolved_model)
+
+
+def chat_completion(
+    prompt: str,
+    *,
+    system_prompt: str = DEFAULT_SYSTEM_PROMPT,
+    config: LLMConfig | None = None,
+) -> str:
+    """Call an OpenAI-compatible /chat/completions endpoint and return the assistant text."""
+    return chat_completion_with_metadata(
+        prompt,
+        system_prompt=system_prompt,
+        config=config,
+    ).content

@@ -37,7 +37,7 @@ uv sync --extra parquet --extra mlflow --extra opik
 ### 1. CLI (`compare`, `plan`, `evaluate`)
 
 #### `apoptosis compare`
-Compare Champion vs. Challenger outputs or scores against human annotations and exit with `0` for **`SHIP`** or `1` for **`DO NOT SHIP`**. Use `--short` for key results only or `--long` (default) for full output (works with both text and `--json`):
+Compare Champion vs. Challenger outputs or scores against human annotations and exit with `0` for **`SHIP`** or `1` for **`DO NOT SHIP`**. Use `--short` for key results only or `--long` (default) for full output (works with both text and `--json`), and pass `--explain` to append a plain-English LLM explanation (printing the actual model used):
 
 ```bash
 # Full output (default, equivalent to --long)
@@ -46,11 +46,12 @@ uv run apoptosis compare \
   --config evaluation_config.yaml \
   --json
 
-# Key results only
+# Key results only (+ optional plain-English LLM explanation)
 uv run apoptosis compare \
   --input data/sample_eval.csv \
   --config evaluation_config.yaml \
-  --short
+  --short \
+  --explain
 ```
 
 #### `apoptosis plan`
@@ -61,15 +62,29 @@ uv run apoptosis plan --config evaluation_config.yaml
 ```
 
 #### `apoptosis evaluate`
-Load evaluation records from a configured source (local file, `mlflow://`, or `opik://`), run the resolved checks, and output the release verdict (`0` for **`SHIP`**, `1` for **`DO NOT SHIP`**). Supports `--short` (key results only) and `--long` (default full output) for both text and `--json`:
+Load evaluation records from a configured source (local file, `mlflow://`, or `opik://`), run the resolved checks, and output the release verdict (`0` for **`SHIP`**, `1` for **`DO NOT SHIP`**). Supports `--short` (key results only) and `--long` (default full output) for both text and `--json`, plus `--explain` for a plain-English LLM summary (printing the actual model used):
 
 ```bash
 # Full output (default, equivalent to --long)
 uv run apoptosis evaluate --config evaluation_config.yaml --long --json
 
-# Key results only
-uv run apoptosis evaluate --config evaluation_config.yaml --short
+# Key results only (+ optional plain-English LLM explanation)
+uv run apoptosis evaluate --config evaluation_config.yaml --short --explain
 ```
+
+#### Plain-English Explanations (`--explain` & `.env` Setup)
+Both `apoptosis compare` and `apoptosis evaluate` accept `--explain` (works with `--short`, `--long`, and `--json`) using any OpenAI-compatible `/chat/completions` endpoint. Copy `.env.example` to `.env` (or export the variables in your shell):
+
+```bash
+cp .env.example .env
+```
+
+Set the required variables in `.env`:
+- `LLM_API_KEY`: API key for your OpenAI-compatible provider
+- `LLM_BASE_URL`: Base URL (e.g., `https://api.openai.com/v1`)
+- `LLM_MODEL`: Model identifier (e.g., `gpt-4o-mini`)
+
+When `--explain` is enabled, `apoptosis` prints the actual model used in the response (`Explanation (<model>):` in text output, and `"explanation"` / `"explanation_model"` in `--json` output).
 
 ### 2. Python SDK
 
@@ -128,6 +143,7 @@ apoptosis/
 │       ├── checks/         # Layer 2: gate checks & decision logic
 │       ├── evaluation/     # Layer 3: config-driven orchestration & scoring
 │       ├── cli/            # `apoptosis` CLI (`compare`, `plan`, `evaluate`)
+│       ├── result_explainer/ # Plain-English `--explain` LLM client & prompt builder
 │       ├── judge/          # Planned: LLM-as-a-Judge & human panel calibration
 │       ├── simulation/     # Planned: domain cost & censoring simulators
 │       └── utils/          # Deterministic hashing & seed utilities

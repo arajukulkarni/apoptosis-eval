@@ -12,7 +12,7 @@
    - Superiority & cold-start verdicts (`decision.py`, `paired.py`)
    - Multi-slice regression checks with Holm-Bonferroni (`slices.py`)
    - Multi-dimensional non-inferiority safeguard checks (`non_inferiority.py`)
-3. **`apoptosis.evaluation` & `apoptosis.cli`** — Config-driven orchestrator (`runner.py`, `scoring.py`) and CLI (`apoptosis compare`, `apoptosis plan`, `apoptosis evaluate`). Both `compare` and `evaluate` support `--short` (key results only) and `--long` (default full output) for plain-text and `--json` output.
+3. **`apoptosis.evaluation` & `apoptosis.cli`** — Config-driven orchestrator (`runner.py`, `scoring.py`) and CLI (`apoptosis compare`, `apoptosis plan`, `apoptosis evaluate`). Both `compare` and `evaluate` support `--short` (key results only) and `--long` (default full output) for plain-text and `--json` output, as well as `--explain` (backed by `src/apoptosis/result_explainer/`), which appends a plain-English LLM explanation and prints the actual model used (`Explanation (<model>):` in text output, `"explanation_model"` in `--json` output).
 
 ## What `Topology` Means
 
@@ -35,4 +35,4 @@ See [scenarios_implemented.md](scenarios_implemented.md) for full mathematical d
 | **15** | Multi-Dimensional / Non-Inferiority Safeguards ($-\Delta$) | Implemented |
 | **16** | Multi-Slice / Subgroup Evaluation (Holm-Bonferroni) | Implemented |
 
-For the full 20-scenario capability matrix, see [capability_matrix.md](../knowledge_base/capabilities/capability_matrix.md), and for quick verification commands, see [commands.md](../commands.md).
+For the full 20-scenario capability matrix, see [capability_matrix.md](../knowledge_base/capabilities/capability_matrix.md), for `.env` / `--explain` setup see [env_setup.md](env_setup.md), and for quick verification commands, see [commands.md](../commands.md).

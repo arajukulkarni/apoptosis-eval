@@ -17,7 +17,9 @@ from apoptosis.result_explainer import (
     LLMConfig,
     build_explanation_prompt,
     chat_completion,
+    chat_completion_with_metadata,
     explain_result,
+    explain_result_with_model,
 )
 
 
@@ -198,6 +200,44 @@ def test_explain_result_calls_urlopen_with_expected_request() -> None:
     assert sent_body["model"] == "gpt-4o-mini"
     assert sent_body["messages"][1]["role"] == "user"
     assert "Verdict: SHIP" in sent_body["messages"][1]["content"]
+
+
+def test_explain_result_with_model_reads_response_model_and_falls_back() -> None:
+    cfg = LLMConfig(
+        api_key="secret-token",
+        base_url="https://openrouter.ai/api/v1",
+        model="openrouter/free",
+    )
+    api_response = json.dumps(
+        {
+            "model": "meta-llama/llama-3.3-70b-instruct:free",
+            "choices": [{"message": {"content": "Routed explanation."}}],
+        }
+    ).encode("utf-8")
+
+    mock_resp = MagicMock()
+    mock_resp.__enter__.return_value = io.BytesIO(api_response)
+    mock_resp.__exit__.return_value = False
+
+    with patch("urllib.request.urlopen", return_value=mock_resp):
+        text, model_used = explain_result_with_model(_sample_comparison_result(), config=cfg)
+
+    assert text == "Routed explanation."
+    assert model_used == "meta-llama/llama-3.3-70b-instruct:free"
+
+    # Falls back to cfg.model if response omits "model"
+    fallback_response = json.dumps(
+        {"choices": [{"message": {"content": "Fallback model."}}]}
+    ).encode("utf-8")
+    mock_resp2 = MagicMock()
+    mock_resp2.__enter__.return_value = io.BytesIO(fallback_response)
+    mock_resp2.__exit__.return_value = False
+
+    with patch("urllib.request.urlopen", return_value=mock_resp2):
+        meta_res = chat_completion_with_metadata("hi", config=cfg)
+
+    assert meta_res.content == "Fallback model."
+    assert meta_res.model == "openrouter/free"
 
 
 def test_chat_completion_missing_choices_raises_runtime_error() -> None:

@@ -13,7 +13,7 @@ from apoptosis.checks.paired import run_paired_comparison_test as compare_paired
 from apoptosis.config import EvaluationConfig
 from apoptosis.evaluation import EvaluationReport, evaluate_from_config, summarize_plan
 from apoptosis.models import ComparisonConfig, ComparisonResult, GateVerdict
-from apoptosis.result_explainer import explain_result
+from apoptosis.result_explainer import explain_result_with_model
 
 
 def _load_dataframe(path: Path) -> pd.DataFrame:
@@ -60,12 +60,12 @@ def _resolve_short_flag(short_output: bool, long_output: bool) -> bool:
 def _maybe_explain(
     report: EvaluationReport | ComparisonResult,
     explain: bool,
-) -> str | None:
-    """Return an LLM explanation if --explain is enabled, wrapping errors as ClickException."""
+) -> tuple[str, str] | None:
+    """Return (explanation, model_used) if --explain is enabled, wrapping errors."""
     if not explain:
         return None
     try:
-        return explain_result(report)
+        return explain_result_with_model(report)
     except (ValueError, OSError, RuntimeError) as exc:
         raise click.ClickException(str(exc)) from exc
 
@@ -333,17 +333,20 @@ def compare_cmd(
     except ValueError as exc:
         raise click.ClickException(str(exc)) from exc
 
-    explanation = _maybe_explain(result, explain)
+    explanation_result = _maybe_explain(result, explain)
 
     if as_json:
         payload = _compare_short_dict(result) if is_short else result.model_dump(mode="json")
-        if explanation is not None:
-            payload["explanation"] = explanation
+        if explanation_result is not None:
+            explanation_text, explanation_model = explanation_result
+            payload["explanation"] = explanation_text
+            payload["explanation_model"] = explanation_model
         click.echo(json.dumps(payload, indent=2))
     else:
         click.echo(_format_compare_short(result) if is_short else _format_summary(result))
-        if explanation is not None:
-            click.echo(f"\nExplanation:\n{explanation}")
+        if explanation_result is not None:
+            explanation_text, explanation_model = explanation_result
+            click.echo(f"\nExplanation ({explanation_model}):\n{explanation_text}")
 
     raise SystemExit(0 if result.verdict is GateVerdict.SHIP else 1)
 
@@ -434,17 +437,20 @@ def evaluate_cmd(
     except (ValueError, FileNotFoundError, ImportError) as exc:
         raise click.ClickException(str(exc)) from exc
 
-    explanation = _maybe_explain(report, explain)
+    explanation_result = _maybe_explain(report, explain)
 
     if as_json:
         payload = _evaluate_short_dict(report) if is_short else report.model_dump(mode="json")
-        if explanation is not None:
-            payload["explanation"] = explanation
+        if explanation_result is not None:
+            explanation_text, explanation_model = explanation_result
+            payload["explanation"] = explanation_text
+            payload["explanation_model"] = explanation_model
         click.echo(json.dumps(payload, indent=2))
     elif is_short:
         click.echo(_format_evaluate_short(report))
-        if explanation is not None:
-            click.echo(f"\nExplanation:\n{explanation}")
+        if explanation_result is not None:
+            explanation_text, explanation_model = explanation_result
+            click.echo(f"\nExplanation ({explanation_model}):\n{explanation_text}")
     else:
         click.echo(f"Topology:     {report.plan.topology.value}")
         click.echo(f"Scenarios:    {report.plan.scenario_ids}")
@@ -461,7 +467,8 @@ def evaluate_cmd(
         click.echo(f"Final Verdict: {report.verdict.value}")
         if report.unsupported_scenarios:
             click.echo(f"Pending impl:  scenarios {report.unsupported_scenarios}")
-        if explanation is not None:
-            click.echo(f"\nExplanation:\n{explanation}")
+        if explanation_result is not None:
+            explanation_text, explanation_model = explanation_result
+            click.echo(f"\nExplanation ({explanation_model}):\n{explanation_text}")
 
     raise SystemExit(0 if report.verdict is GateVerdict.SHIP else 1)

@@ -43,24 +43,27 @@ hyperparameters:
 
 ### CLI Commands
 
-Both `evaluate` and `compare` accept `--short` (key results only) and `--long` (default full output) for both plain text and `--json`:
+Both `evaluate` and `compare` accept `--short` (key results only) and `--long` (default full output) for both plain text and `--json`, plus `--explain` (configured via `.env` / environment variables `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL`) to append a plain-English explanation and print the actual model used:
 
 ```bash
 # Full output (default / --long)
 uv run apoptosis evaluate --config evaluation_config.yaml --long --json
 uv run apoptosis compare --input data/sample_eval.csv --config evaluation_config.yaml --long --json
 
-# Key results only (--short)
-uv run apoptosis evaluate --config evaluation_config.yaml --short
-uv run apoptosis compare --input data/sample_eval.csv --config evaluation_config.yaml --short --json
+# Key results only (--short) + plain-English explanation (--explain)
+uv run apoptosis evaluate --config evaluation_config.yaml --short --explain
+uv run apoptosis compare --input data/sample_eval.csv --config evaluation_config.yaml --short --json --explain
 ```
 
-Example `--short` text output (`evaluate --short`):
+Example `--short --explain` text output (`evaluate --short --explain`):
 
 ```text
 Verdict:    SHIP
 Scenarios:  [1]
 Primary:    SHIP (mean_diff=+0.2000, p=0.0150, dz=0.6500)
+
+Explanation (gpt-4o-mini):
+Challenger outperforms Champion with a statistically significant +0.2000 mean improvement (p=0.0150, Cohen's dz=0.6500), so the release gate verdict is SHIP.
 ```
 
 ---
@@ -203,8 +206,10 @@ EOF
 # Full output (default / --long)
 uv run apoptosis evaluate --config /tmp/apoptosis_safeguards.yaml --long --json
 
-# Key results only (--short)
+# Key results only (--short) + optional plain-English explanation (--explain)
 uv run apoptosis evaluate --config /tmp/apoptosis_safeguards.yaml --short
+uv run apoptosis evaluate --config /tmp/apoptosis_safeguards.yaml --short --explain
+uv run apoptosis evaluate --config /tmp/apoptosis_safeguards.yaml --short --json --explain
 
 .venv/bin/pytest tests/test_non_inferiority.py tests/adversarial/test_adversarial_non_inferiority.py
 ```

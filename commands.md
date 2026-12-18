@@ -29,6 +29,8 @@ Run the full unit + adversarial suite, linter, and type checker:
 ## 2. CLI Commands for Implemented Capabilities
 
 > **Tip (`--short` / `--long`):** Both `apoptosis compare` and `apoptosis evaluate` support `--short` (key results only, works with or without `--json`) and `--long` (full detailed output, default). Passing both `--short` and `--long` raises a usage error.
+>
+> **Tip (`--explain` & `.env`):** Both `apoptosis compare` and `apoptosis evaluate` also support `--explain` (works with `--short`, `--long`, and `--json`) to append a plain-English LLM explanation and print the actual model used (`Explanation (<model>):` in text, `"explanation_model"` in JSON). Copy `.env.example` to `.env` and set `LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL` (or export them in your environment).
 
 Implemented execution paths in `apoptosis.evaluation.runner` (`evaluate_from_config`) cover **Scenarios 1, 3, 14 (partial), 15, and 16** (with `apoptosis compare` also supporting Scenario 1 directly).
 
@@ -44,7 +46,18 @@ uv run apoptosis compare \
   --input data/sample_eval.csv \
   --config evaluation_config.yaml \
   --short \
+  --explain
+uv run apoptosis compare \
+  --input data/sample_eval.csv \
+  --config evaluation_config.yaml \
+  --short \
   --json
+uv run apoptosis compare \
+  --input data/sample_eval.csv \
+  --config evaluation_config.yaml \
+  --short \
+  --json \
+  --explain
 uv run apoptosis compare \
   --input data/sample_eval.csv \
   --config evaluation_config.yaml \
@@ -83,7 +96,9 @@ uv run apoptosis plan --config evaluation_config.yaml --no-validate-data
 
 # Config-driven evaluation pipeline (exit 0 = SHIP, 1 = DO NOT SHIP)
 uv run apoptosis evaluate --config evaluation_config.yaml --short
+uv run apoptosis evaluate --config evaluation_config.yaml --short --explain
 uv run apoptosis evaluate --config evaluation_config.yaml --short --json
+uv run apoptosis evaluate --config evaluation_config.yaml --short --json --explain
 uv run apoptosis evaluate --config evaluation_config.yaml --long
 uv run apoptosis evaluate --config evaluation_config.yaml --long --json
 
@@ -183,7 +198,9 @@ hyperparameters:
   seed: 42
 EOF
 uv run apoptosis evaluate --config /tmp/apoptosis_safeguards.yaml --short
+uv run apoptosis evaluate --config /tmp/apoptosis_safeguards.yaml --short --explain
 uv run apoptosis evaluate --config /tmp/apoptosis_safeguards.yaml --short --json
+uv run apoptosis evaluate --config /tmp/apoptosis_safeguards.yaml --short --json --explain
 uv run apoptosis evaluate --config /tmp/apoptosis_safeguards.yaml --long
 uv run apoptosis evaluate --config /tmp/apoptosis_safeguards.yaml --long --json
 

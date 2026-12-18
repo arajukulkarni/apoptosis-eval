@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from apoptosis.evaluation.runner import EvaluationReport
 from apoptosis.models import ComparisonResult
-from apoptosis.result_explainer.client import LLMConfig, chat_completion
+from apoptosis.result_explainer.client import (
+    LLMConfig,
+    chat_completion_with_metadata,
+)
 
 
 def _format_comparison_metrics(result: ComparisonResult) -> list[str]:
@@ -86,11 +89,22 @@ def build_explanation_prompt(report: EvaluationReport | ComparisonResult) -> str
     return "\n".join(lines)
 
 
+def explain_result_with_model(
+    report: EvaluationReport | ComparisonResult,
+    *,
+    config: LLMConfig | None = None,
+) -> tuple[str, str]:
+    """Generate a plain-English explanation and return (explanation, model_used)."""
+    prompt = build_explanation_prompt(report)
+    res = chat_completion_with_metadata(prompt, config=config)
+    return res.content, res.model
+
+
 def explain_result(
     report: EvaluationReport | ComparisonResult,
     *,
     config: LLMConfig | None = None,
 ) -> str:
     """Generate a plain-English explanation for an EvaluationReport or ComparisonResult."""
-    prompt = build_explanation_prompt(report)
-    return chat_completion(prompt, config=config)
+    explanation, _ = explain_result_with_model(report, config=config)
+    return explanation
