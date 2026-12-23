@@ -1,0 +1,254 @@
+[
+  {
+    "input": "Task 01: classify support ticket",
+    "champion_output": "hold",
+    "challenger_output": "approve",
+    "human_annotation": "approve",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 02: summarize customer thread",
+    "champion_output": "hold",
+    "challenger_output": "approve",
+    "human_annotation": "approve",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 03: extract invoice fields",
+    "champion_output": "reject",
+    "challenger_output": "approve",
+    "human_annotation": "approve",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 04: flag compliance risk",
+    "champion_output": "approve",
+    "challenger_output": "flag",
+    "human_annotation": "flag",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 05: route priority request",
+    "champion_output": "approve",
+    "challenger_output": "approve",
+    "human_annotation": "approve",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 06: cancel duplicate order",
+    "champion_output": "hold",
+    "challenger_output": "cancel",
+    "human_annotation": "cancel",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 07: update account quota",
+    "champion_output": "hold",
+    "challenger_output": "approve",
+    "human_annotation": "approve",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 08: hold pending review",
+    "champion_output": "approve",
+    "challenger_output": "hold",
+    "human_annotation": "hold",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 09: adjust threshold limit",
+    "champion_output": "reject",
+    "challenger_output": "approve",
+    "human_annotation": "approve",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 10: approve standard claim",
+    "champion_output": "approve",
+    "challenger_output": "approve",
+    "human_annotation": "approve",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 11: skip low-priority alert",
+    "champion_output": "approve",
+    "challenger_output": "skip",
+    "human_annotation": "skip",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 12: detect anomaly spike",
+    "champion_output": "hold",
+    "challenger_output": "hold",
+    "human_annotation": "flag",
+    "rule_pass": false
+  },
+  {
+    "input": "Task 13: classify support ticket",
+    "champion_output": "hold",
+    "challenger_output": "approve",
+    "human_annotation": "approve",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 14: summarize customer thread",
+    "champion_output": "hold",
+    "challenger_output": "approve",
+    "human_annotation": "approve",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 15: extract invoice fields",
+    "champion_output": "reject",
+    "challenger_output": "approve",
+    "human_annotation": "approve",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 16: flag compliance risk",
+    "champion_output": "approve",
+    "challenger_output": "flag",
+    "human_annotation": "flag",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 17: route priority request",
+    "champion_output": "approve",
+    "challenger_output": "approve",
+    "human_annotation": "approve",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 18: cancel duplicate order",
+    "champion_output": "hold",
+    "challenger_output": "cancel",
+    "human_annotation": "cancel",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 19: update account quota",
+    "champion_output": "hold",
+    "challenger_output": "approve",
+    "human_annotation": "approve",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 20: hold pending review",
+    "champion_output": "approve",
+    "challenger_output": "hold",
+    "human_annotation": "hold",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 21: adjust threshold limit",
+    "champion_output": "reject",
+    "challenger_output": "approve",
+    "human_annotation": "approve",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 22: approve standard claim",
+    "champion_output": "approve",
+    "challenger_output": "approve",
+    "human_annotation": "approve",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 23: skip low-priority alert",
+    "champion_output": "approve",
+    "challenger_output": "skip",
+    "human_annotation": "skip",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 24: detect anomaly spike",
+    "champion_output": "hold",
+    "challenger_output": "hold",
+    "human_annotation": "flag",
+    "rule_pass": false
+  },
+  {
+    "input": "Task 25: classify support ticket",
+    "champion_output": "hold",
+    "challenger_output": "approve",
+    "human_annotation": "approve",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 26: summarize customer thread",
+    "champion_output": "hold",
+    "challenger_output": "approve",
+    "human_annotation": "approve",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 27: extract invoice fields",
+    "champion_output": "reject",
+    "challenger_output": "approve",
+    "human_annotation": "approve",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 28: flag compliance risk",
+    "champion_output": "approve",
+    "challenger_output": "flag",
+    "human_annotation": "flag",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 29: route priority request",
+    "champion_output": "approve",
+    "challenger_output": "approve",
+    "human_annotation": "approve",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 30: cancel duplicate order",
+    "champion_output": "hold",
+    "challenger_output": "cancel",
+    "human_annotation": "cancel",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 31: update account quota",
+    "champion_output": "hold",
+    "challenger_output": "approve",
+    "human_annotation": "approve",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 32: hold pending review",
+    "champion_output": "approve",
+    "challenger_output": "hold",
+    "human_annotation": "hold",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 33: adjust threshold limit",
+    "champion_output": "reject",
+    "challenger_output": "approve",
+    "human_annotation": "approve",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 34: approve standard claim",
+    "champion_output": "approve",
+    "challenger_output": "approve",
+    "human_annotation": "approve",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 35: skip low-priority alert",
+    "champion_output": "approve",
+    "challenger_output": "skip",
+    "human_annotation": "skip",
+    "rule_pass": true
+  },
+  {
+    "input": "Task 36: detect anomaly spike",
+    "champion_output": "hold",
+    "challenger_output": "hold",
+    "human_annotation": "flag",
+    "rule_pass": false
+  }
+]

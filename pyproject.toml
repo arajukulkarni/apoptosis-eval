@@ -1,0 +1,76 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "apoptosis-eval"
+version = "0.2.1"
+description = "Automated release-gating engine (SHIP vs. DO NOT SHIP) for ML models, AI agents, and LLM pipelines."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+authors = [
+    { name = "Akshay Raju Kulkarni" }
+]
+keywords = ["mlops", "llmops", "evaluation", "release-gating", "ci-cd", "statistics"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "numpy>=1.24.0",
+    "scipy>=1.10.0",
+    "pandas>=1.5.0",
+    "pydantic>=2.0.0",
+    "click>=8.1.0",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+parquet = ["pyarrow>=14.0.0"]
+mlflow = ["mlflow>=2.10.0"]
+opik = ["opik>=0.1.0"]
+
+[dependency-groups]
+dev = [
+    "pytest>=7.4.0",
+    "pytest-cov>=4.1.0",
+    "ruff>=0.4.0",
+    "mypy>=1.8.0",
+    "types-pyyaml>=6.0",
+]
+
+[project.scripts]
+apoptosis = "apoptosis.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/arajukulkarni/apoptosis-eval"
+Repository = "https://github.com/arajukulkarni/apoptosis-eval"
+Issues = "https://github.com/arajukulkarni/apoptosis-eval/issues"
+Documentation = "https://github.com/arajukulkarni/apoptosis-eval#readme"
+
+[tool.uv]
+package = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra -q"
+markers = [
+    "statistical: Monte Carlo calibration and contract tests (tests/statistical). Run by default; skip locally with -m 'not statistical'.",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
