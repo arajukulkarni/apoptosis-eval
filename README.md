@@ -35,6 +35,12 @@ All 8 implemented scenarios are executable end-to-end via `apoptosis evaluate` /
 
 ---
 
+## 0.2.2 Release Notes
+
+- **Packaging & Licensing:** Added the `Apache-2.0` [LICENSE](LICENSE) file to the repository and PyPI source/wheel distributions.
+
+---
+
 ## 0.2.1 Release Notes
 
 - **In-Memory & Spark DataFrame API (`evaluate(cfg, data=df)`):** Run `EvaluationConfig` gates directly on a `pandas.DataFrame` or PySpark DataFrame (automatically projecting only declared columns before `.toPandas()`), with `data.source` now optional when `data` is passed.
